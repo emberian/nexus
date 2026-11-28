@@ -1,9 +1,31 @@
 //! Quasistatic radial thin-shell optics and finite circulating tactical registers.
 //!
 //! Lengths in the optical model are metres. Each exterior leg ends at the next
-//! throat. A material pinch is a constitutive rule at the primitive Hadamard
-//! stress crossover. A change of support law or optical identification changes
-//! that prediction (Visser, gr-qc/9311026, gr-qc/9702043 and gr-qc/9702041).
+//! throat. The amplitude is the square root of the van Vleck determinant, with
+//! one factor R/2l per defocusing: Kim and Thorne (Phys. Rev. D 43, 3929) Eqs.
+//! (5), (24), (48) and (64), and Visser (gr-qc/9311026).
+//!
+//! Three different sizes of the vacuum polarization are computed, and they do
+//! not agree on a ten-gate interstellar ring:
+//!
+//! * `log_metric_perturbation`: the integrated metric perturbation
+//!   2 l_P^2 sqrt(Delta) / s^2. This is the quantity Kim and Thorne (Eq. 9c,
+//!   with sigma = s^2/2 ~ D dt from Eq. 6a) and Hawking (Phys. Rev. D 46, 603,
+//!   Sec. VI) both use to judge back-reaction.
+//! * `log_disruption`: the invariant scalar hbar sqrt(Delta) / s^4 of Visser's
+//!   Roman-ring Eq. (1) against a support stress hbar / (l_P^2 R^2). This
+//!   comparison, and the rule that equality pinches the throat, are this
+//!   repository's constitutive model. Neither paper states them.
+//! * `log_mouth_frame_energy_factor`: the extra factor 1 + 4 T^2 / s^2 that the
+//!   tensor eta - 4 t t of Visser's Eqs. (3) and (10) puts on the energy density
+//!   in the rest frame of the mouths. It is the frame dependence Kim and Thorne
+//!   show as 1 / (D dt^3) in Eq. (8), where the invariant scalar is 1 / (D dt)^2.
+//!
+//! Two different cutoffs exist as well. `reliability_m` is Visser's invariant
+//! one (gr-qc/9702043, gr-qc/9702041): sqrt(l^2 - T^2) = l_P per cell, so
+//! s = N l_P. It is of the kind Hawking argues for (invariant interval of order
+//! l_P). Kim and Thorne instead stop at dt ~ l_P in the rest frame of a mouth,
+//! which is the much larger invariant length `kim_thorne_cutoff_m`.
 
 use std::f64::consts::LN_2;
 
@@ -96,10 +118,26 @@ pub struct RadialCycle {
     pub throats: Vec<ThroatOptics>,
     /// Primitive winding reliability scale N l_P. The simple cutoff is PLANCK_LENGTH_M.
     pub reliability_m: f64,
+    /// Total exterior length L of one circuit.
+    pub length_m: f64,
     exponent: f64,
 }
 
 impl RadialCycle {
+    /// Invariant length s = sqrt(2 L l_P) of the primitive orbit when an
+    /// observer at rest with the mouths is one Planck time from the horizon
+    /// (Kim and Thorne Eq. 6a with dt = l_P and D = L).
+    pub fn kim_thorne_cutoff_m(&self) -> f64 {
+        (2.0 * self.length_m * PLANCK_LENGTH_M).sqrt()
+    }
+
+    /// log(1 + 4 T^2 / s^2) with T^2 = L^2 - s^2: mouth-frame energy density of
+    /// eta - 4 t t over the invariant scalar, for s below L.
+    pub fn log_mouth_frame_energy_factor(&self, s_m: f64) -> f64 {
+        let ratio = self.length_m / s_m;
+        (4.0 * ratio * ratio - 3.0).ln()
+    }
+
     pub fn winding_reliability_m(&self, n: usize) -> Result<f64, &'static str> {
         if n == 0 {
             return Err("a winding must contain at least one circuit");
@@ -200,6 +238,7 @@ pub fn analyze_radial_cycle(
         throats,
         exponent: suffix.exponent(),
         reliability_m: n as f64 * PLANCK_LENGTH_M,
+        length_m: log_length.exp(),
     })
 }
 
@@ -898,6 +937,36 @@ mod chronodynamics_tests {
         assert_eq!(
             cycle.winding_reliability_m(5).unwrap(),
             5.0 * cycle.reliability_m
+        );
+        // The three measures at the two cutoffs, for the first throat.
+        let throat = &cycle.throats[0];
+        let log10 = |x: f64| x / std::f64::consts::LN_10;
+        let invariant = cycle.reliability_m;
+        let mouth_frame = cycle.kim_thorne_cutoff_m();
+        near(mouth_frame, 1.749e-9, 1e-12);
+        // Invariant cutoff s = 10 l_P (Visser; Hawking's kind).
+        near(log10(throat.log_disruption(invariant)), -57.911, 2e-3);
+        near(log10(throat.log_metric_perturbation(invariant)), -129.192, 2e-3);
+        let projected = throat.log_disruption(invariant)
+            + cycle.log_mouth_frame_energy_factor(invariant);
+        near(log10(projected), 44.226, 2e-3);
+        // Mouth-frame cutoff dt = l_P (Kim and Thorne).
+        near(log10(throat.log_metric_perturbation(mouth_frame)), -179.26, 1e-2);
+        let projected = throat.log_disruption(mouth_frame)
+            + cycle.log_mouth_frame_energy_factor(mouth_frame);
+        assert!(log10(projected) < -100.0);
+        // Kim and Thorne Eq. (9c): delta g = sqrt(Delta) (l_P / L) (l_P / dt).
+        near(
+            throat.log_metric_perturbation(mouth_frame),
+            throat.log_sqrt_delta + (PLANCK_LENGTH_M / cycle.length_m).ln(),
+            1e-9,
+        );
+        // Their one-wormhole number: D = 1 m gives l_P / D ~ 1e-35 (Eq. 13).
+        let single = analyze_radial_cycle(&[1e-3], &[1.0], &[1.0]).unwrap();
+        near(
+            log10(single.throats[0].log_metric_perturbation(single.kim_thorne_cutoff_m())),
+            -34.79,
+            1e-2,
         );
         let long = analyze_radial_cycle(&[100.0; 100], &[1e18; 100], &[1.0; 100]).unwrap();
         assert!(long.throats[0].log_sqrt_delta < -3000.0);

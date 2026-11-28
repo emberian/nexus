@@ -262,9 +262,18 @@ pub fn brachistochrone_transit(distance_ly: f64, accel_g: f64) -> (f64, f64) {
     (2.0 * t_half, 2.0 * tau_half)
 }
 
-/// Closed binary64 interval. Use `new` or `point` to establish the invariant
-/// `lo <= hi`. Endpoints may be infinite. Indeterminate endpoint arithmetic
-/// and division by an interval containing zero conservatively return the whole line.
+/// Bounds `lo <= hi` on a quantity that is either a real number or "never"
+/// (`+infinity`, used for a missed lifetime). Use `new` or `point` to establish
+/// the invariant. All arithmetic is IEEE Std 1788.1 set-based interval
+/// arithmetic from the `maryada` crate: `+ - * /`, `square` and `sqrt` return
+/// the tightest binary64 enclosure (exact integer dyadic kernels rounded once
+/// in the required direction, with no floating-point rounding mode and no
+/// one-ulp widening), `sinh` and `cosh` return a valid enclosure. The same
+/// code runs on native targets and on `wasm32-unknown-unknown`.
+///
+/// An endpoint at infinity stands for an unbounded set of reals, so the
+/// sentinel `[+inf, +inf]` enters arithmetic as `[f64::MAX, +inf]`. Division
+/// by the exact zero interval, which has no real value, returns the whole line.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Interval {
     pub lo: f64,
@@ -283,13 +292,31 @@ impl Interval {
     pub fn point(x: f64) -> Self {
         Self::new(x, x)
     }
-    fn rounded(lo: f64, hi: f64) -> Self {
-        if lo.is_nan() || hi.is_nan() {
+    /// Tightest enclosure of an exact rational by adjacent or equal binary64 values.
+    pub fn enclosing_rational(exact: &num_rational::BigRational) -> Self {
+        use num_rational::BigRational;
+        use num_traits::ToPrimitive;
+        let nearest = exact.to_f64().expect("finite rational");
+        match BigRational::from_float(nearest)
+            .expect("finite rational")
+            .cmp(exact)
+        {
+            std::cmp::Ordering::Less => Self::new(nearest, nearest.next_up()),
+            std::cmp::Ordering::Equal => Self::point(nearest),
+            std::cmp::Ordering::Greater => Self::new(nearest.next_down(), nearest),
+        }
+    }
+    fn real(self) -> maryada::Interval {
+        maryada::Interval::try_new(self.lo.min(f64::MAX), self.hi.max(-f64::MAX))
+            .expect("ordered non-NaN endpoints")
+    }
+    fn enclosing(set: maryada::Interval) -> Self {
+        if maryada::is_empty(set) {
             Self::WHOLE
         } else {
             Self {
-                lo: lo.next_down(),
-                hi: hi.next_up(),
+                lo: maryada::inf(set),
+                hi: maryada::sup(set),
             }
         }
     }
@@ -307,77 +334,36 @@ impl Interval {
         let hi = self.hi.min(rhs.hi);
         (lo <= hi).then_some(Self { lo, hi })
     }
-    fn extrema(corners: [f64; 4]) -> Self {
-        if corners.iter().any(|v| v.is_nan()) {
-            return Self::WHOLE;
-        }
-        Self::rounded(
-            corners.into_iter().fold(f64::INFINITY, f64::min),
-            corners.into_iter().fold(f64::NEG_INFINITY, f64::max),
-        )
-    }
     fn abs(self) -> Self {
-        let near = if self.contains(0.0) {
-            0.0
-        } else {
-            self.lo.abs().min(self.hi.abs())
-        };
-        Self {
-            lo: near,
-            hi: self.lo.abs().max(self.hi.abs()),
-        }
+        Self::enclosing(maryada::abs(self.real()))
     }
     pub fn square(self) -> Self {
-        let mag = self.abs();
-        let bounds = Self::rounded(mag.lo * mag.lo, mag.hi * mag.hi);
-        Self {
-            lo: bounds.lo.max(0.0),
-            ..bounds
-        }
+        Self::enclosing(maryada::sqr(self.real()))
     }
     /// Range on the nonnegative part of the input. Caller must supply an interval
     /// meeting that domain.
     pub fn sqrt(self) -> Self {
         assert!(self.hi >= 0.0, "square root outside its real domain");
-        let bounds = Self::rounded(self.lo.max(0.0).sqrt(), self.hi.sqrt());
-        Self {
-            lo: bounds.lo.max(0.0),
-            ..bounds
-        }
+        Self::enclosing(maryada::sqrt(self.real()))
     }
     pub fn sinh(self) -> Self {
-        let scalar = |x: f64| {
-            let s = sinh_cosh_abs(x.abs()).0;
-            if x < 0.0 {
-                -s
-            } else {
-                s
-            }
-        };
-        Self {
-            lo: scalar(self.lo).lo,
-            hi: scalar(self.hi).hi,
-        }
+        Self::enclosing(maryada::sinh(self.real()))
     }
     pub fn cosh(self) -> Self {
-        let mag = self.abs();
-        Self {
-            lo: sinh_cosh_abs(mag.lo).1.lo,
-            hi: sinh_cosh_abs(mag.hi).1.hi,
-        }
+        Self::enclosing(maryada::cosh(self.real()))
     }
 }
 
 impl std::ops::Add for Interval {
     type Output = Self;
     fn add(self, rhs: Self) -> Self {
-        Self::rounded(self.lo + rhs.lo, self.hi + rhs.hi)
+        Self::enclosing(maryada::add(self.real(), rhs.real()))
     }
 }
 impl std::ops::Sub for Interval {
     type Output = Self;
     fn sub(self, rhs: Self) -> Self {
-        Self::rounded(self.lo - rhs.hi, self.hi - rhs.lo)
+        Self::enclosing(maryada::sub(self.real(), rhs.real()))
     }
 }
 impl std::ops::Neg for Interval {
@@ -392,32 +378,21 @@ impl std::ops::Neg for Interval {
 impl std::ops::Mul for Interval {
     type Output = Self;
     fn mul(self, rhs: Self) -> Self {
-        Self::extrema([
-            self.lo * rhs.lo,
-            self.lo * rhs.hi,
-            self.hi * rhs.lo,
-            self.hi * rhs.hi,
-        ])
+        Self::enclosing(maryada::mul(self.real(), rhs.real()))
     }
 }
 impl std::ops::Div for Interval {
     type Output = Self;
     fn div(self, rhs: Self) -> Self {
-        if rhs.contains(0.0) {
-            return Self::WHOLE;
-        }
-        Self::extrema([
-            self.lo / rhs.lo,
-            self.lo / rhs.hi,
-            self.hi / rhs.lo,
-            self.hi / rhs.hi,
-        ])
+        Self::enclosing(maryada::div(self.real(), rhs.real()))
     }
 }
 
 /// Enclose sum_{k>=0} z^(2k)/(2k+order)! for |z| <= 1/2 and order 0, 1, 2.
 /// Each successive nonnegative term is at most 1/8 of the previous one.
 /// After eight terms the remaining tail is smaller than twice its first term.
+/// Orders 1 and 2 are sinh(z)/z and (cosh(z)-1)/z^2 without the cancellation
+/// that dividing the library's sinh and cosh by a small z would incur.
 fn hyperbolic_series(z: Interval, order: u32) -> Interval {
     let zz = z.square();
     let mut term = Interval::point(if order == 2 { 0.5 } else { 1.0 });
@@ -431,41 +406,6 @@ fn hyperbolic_series(z: Interval, order: u32) -> Interval {
     }
     let remainder = Interval::point(2.0) * term;
     sum + Interval::new(0.0, remainder.hi)
-}
-
-/// Halving a binary64 larger than 1/2 is exact. Evaluate power series on the
-/// reduced argument and double using sinh(2z)=2sc, cosh(2z)=1+2s².
-fn sinh_cosh_abs(mut x: f64) -> (Interval, Interval) {
-    if x == 0.0 {
-        return (Interval::point(0.0), Interval::point(1.0));
-    }
-    if x >= 1024.0 {
-        // e > 5/2, hence even sinh(1024) > 2^1024.
-        let overflow = Interval::new(f64::MAX, f64::INFINITY);
-        return (overflow, overflow);
-    }
-    let mut halvings = 0;
-    while x > 0.5 {
-        x *= 0.5;
-        halvings += 1;
-    }
-    let r = Interval::point(x);
-    let mut s = r * hyperbolic_series(r, 1);
-    let mut c = hyperbolic_series(r, 0);
-    let two = Interval::point(2.0);
-    for _ in 0..halvings {
-        (s, c) = (two * s * c, Interval::point(1.0) + two * s.square());
-    }
-    (
-        Interval {
-            lo: s.lo.max(0.0),
-            ..s
-        },
-        Interval {
-            lo: c.lo.max(1.0),
-            ..c
-        },
-    )
 }
 
 /// Cartesian enclosure of a set of spacetime events.
@@ -533,7 +473,7 @@ impl std::ops::Sub for IntervalEvent {
 /// would otherwise be lost.
 fn speed_gap(vel: Vec3) -> Interval {
     use num_rational::BigRational;
-    use num_traits::{One, ToPrimitive, Zero};
+    use num_traits::One;
     let gap = Interval::point(1.0) - norm_sq_box(vel.0.map(Interval::point));
     if gap.lo > 1e-8 || gap.hi < 0.0 {
         return gap;
@@ -542,11 +482,7 @@ fn speed_gap(vel: Vec3) -> Interval {
         let x = BigRational::from_float(v).expect("finite velocity");
         r - &x * &x
     });
-    if exact.is_zero() {
-        return Interval::point(0.0);
-    }
-    let nearest = exact.to_f64().expect("finite rational");
-    Interval::rounded(nearest, nearest)
+    Interval::enclosing_rational(&exact)
 }
 
 fn gamma_box(vel: Vec3) -> Interval {
@@ -761,10 +697,97 @@ mod tests {
         assert_eq!(Interval::point(1.0) / x, Interval::WHOLE);
         let overflow = Interval::point(f64::MAX) * Interval::point(2.0);
         assert_eq!(overflow, Interval::new(f64::MAX, f64::INFINITY));
-        assert_eq!(
-            Interval::point(0.0) * Interval::point(f64::INFINITY),
-            Interval::WHOLE
+        // The "never" sentinel enters arithmetic as the unbounded set [MAX, +inf).
+        let never = Interval::point(f64::INFINITY);
+        assert_eq!(never + Interval::point(1.0), Interval::new(f64::MAX, f64::INFINITY));
+        assert_eq!(Interval::point(0.0) * never, Interval::point(0.0));
+        assert_eq!(Interval::point(1.0) / Interval::point(0.0), Interval::WHOLE);
+    }
+
+    /// Tooth for the interval engine. Round-to-nearest endpoints (no outward
+    /// rounding) fail the enclosure half; widening a nearest result by one ulp
+    /// on each side fails the tightness half. Checked against exact rationals.
+    #[test]
+    fn interval_engine_is_outward_and_tight_against_exact_rationals() {
+        use num_rational::BigRational;
+        use num_traits::{Signed, Zero};
+        let r = |v: f64| BigRational::from_float(v).unwrap();
+        // Tightest: lo <= exact <= hi, and each endpoint is exact or the
+        // strict neighbour of the other.
+        let tight = |got: Interval, exact: &BigRational, what: &str| {
+            assert!(got.lo.is_finite() && got.hi.is_finite(), "{what}: {got:?}");
+            assert!(&r(got.lo) <= exact && exact <= &r(got.hi), "{what}: not outward {got:?}");
+            if &r(got.lo) == exact || &r(got.hi) == exact {
+                assert_eq!(got.lo, got.hi, "{what}: exact result widened {got:?}");
+            } else {
+                assert_eq!(got.lo.next_up(), got.hi, "{what}: wider than one ulp {got:?}");
+            }
+        };
+        let mut state = 0x9e37_79b9_7f4a_7c15_u64;
+        let mut bits = || {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            state ^ (state >> 29)
+        };
+        let mut sample = |spread: u64| {
+            // Sign, a full random significand, and an exponent within `spread`
+            // binades of one, so sums cancel and products stay finite.
+            let b = bits();
+            let exponent = 1023 - spread / 2 + (bits() >> 11) % spread;
+            f64::from_bits((b & (1 << 63)) | (exponent << 52) | (b >> 12))
+        };
+        let mut inexact = [0_usize; 5];
+        for round in 0..4000 {
+            let spread = [2, 8, 60, 400][round % 4];
+            let (a, b) = (sample(spread), sample(spread));
+            let (x, y) = (Interval::point(a), Interval::point(b));
+            let cases = [
+                (x + y, r(a) + r(b), "add"),
+                (x - y, r(a) - r(b), "sub"),
+                (x * y, r(a) * r(b), "mul"),
+                (x / y, r(a) / r(b), "div"),
+                (x.square(), r(a) * r(a), "sqr"),
+            ];
+            for (i, (got, exact, what)) in cases.into_iter().enumerate() {
+                tight(got, &exact, what);
+                inexact[i] += usize::from(got.lo != got.hi);
+            }
+            let root = Interval::point(a.abs()).sqrt();
+            let (lo, hi, target) = (r(root.lo), r(root.hi), r(a.abs()));
+            assert!(&lo * &lo <= target && target <= &hi * &hi, "sqrt not outward {root:?}");
+            assert!(root.lo == root.hi || root.lo.next_up() == root.hi, "sqrt loose {root:?}");
+            // Proper intervals: every corner of the exact range is enclosed, and
+            // the hull of the exact corners is missed by less than one ulp a side.
+            let (c, d) = (sample(spread), sample(spread));
+            let (u, v) = (
+                Interval::new(a.min(c), a.max(c)),
+                Interval::new(b.min(d), b.max(d)),
+            );
+            let product = u * v;
+            let corners = [u.lo, u.hi].map(|p| [v.lo, v.hi].map(|q| r(p) * r(q)));
+            let least = corners.iter().flatten().min().unwrap();
+            let most = corners.iter().flatten().max().unwrap();
+            assert!(&r(product.lo) <= least && most <= &r(product.hi), "mul box {product:?}");
+            assert!(&r(product.lo.next_up()) > least && &r(product.hi.next_down()) < most);
+        }
+        // The sample must exercise rounding in every operation.
+        assert!(inexact.iter().all(|&n| n > 1000), "{inexact:?}");
+        // Subnormal and cancelling cases.
+        let tiny = f64::from_bits(1);
+        tight(
+            Interval::point(tiny) * Interval::point(0.5),
+            &(r(tiny) * r(0.5)),
+            "subnormal mul",
         );
+        tight(
+            Interval::point(1.0) + Interval::point(-1.0_f64.next_down()),
+            &(r(1.0) - r(1.0_f64.next_down())),
+            "cancel",
+        );
+        assert!((r(0.1) + r(0.2) - r(0.3)).abs() > BigRational::zero());
+        let third = Interval::point(1.0) / Interval::point(3.0);
+        assert!(third.lo < third.hi && r(third.lo) * r(3.0) < r(1.0) && r(third.hi) * r(3.0) > r(1.0));
     }
 
     #[test]
@@ -795,8 +818,12 @@ mod tests {
         assert_eq!(cross.cosh().lo, 1.0);
         assert!(cross.cosh().contains(2.0_f64.cosh()));
         assert!(cross.sinh().contains(-2.0_f64.sinh()));
-        assert_eq!(Interval::point(1024.0).sinh().lo, f64::MAX);
-        assert_eq!(Interval::point(-1024.0).sinh().hi, -f64::MAX);
+        // sinh(1024) > 2^1024 overflows. The library declares sinh valid, not
+        // tightest: its lower bound is just under 2^1023 where f64::MAX is true.
+        let overflow = Interval::point(1024.0).sinh();
+        assert!(overflow.lo > 8.9e307 && overflow.hi == f64::INFINITY);
+        let underflow = Interval::point(-1024.0).sinh();
+        assert!(underflow.hi < -8.9e307 && underflow.lo == f64::NEG_INFINITY);
     }
 
     #[test]
