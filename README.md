@@ -37,9 +37,16 @@ Built across model families: core Wave-2 proofs, stellar kinematics, FIFO comple
   - [`src/galaxy.rs`](src/galaxy.rs) & [`src/nexus_canon.rs`](src/nexus_canon.rs): HYG v4.1 + Gaia DR3 6D stellar meshes ([`data/hyg_kinematic_stars.tsv`](data/hyg_kinematic_stars.tsv)), synchronization conventions, all-length frame calibration bounds, Keplerian orbital drift, and Vega-seeded 2D/4D trunk slack polytopes.
   - [`src/chronodynamics.rs`](src/chronodynamics.rs), [`src/griefing.rs`](src/griefing.rs), [`src/game.rs`](src/game.rs), [`src/wasm_api.rs`](src/wasm_api.rs) & [`src/bin/nexus.rs`](src/bin/nexus.rs): radial Jacobi/Chebyshev throat optics, Novikov and Deutsch Kraus solvers, Nicoll entry windows, star/polygon minimax, reactive `observe_at(q)` adversary, spliced vessel transits, and Wasm C ABI.
 - [`web/index.html`](web/index.html) & [`scripts/build-wasm.sh`](scripts/build-wasm.sh): single-engine offline browser console powered by the embedded `wasm32-unknown-unknown` Rust referee across 8 scenarios and all 4 causality axioms.
-- [`reviews/`](reviews/): Astra's framing/Visser synthesis ([`astra-wave2-framing-and-visser.md`](reviews/astra-wave2-framing-and-visser.md)) and blinded primary-paper Roman-cycle derivations by Kimi ([`kimi-blind-visser-cycles.md`](reviews/kimi-blind-visser-cycles.md)) and Devin ([`devin-blind-visser-cycles.md`](reviews/devin-blind-visser-cycles.md)).
+- [`reviews/`](reviews/): Astra's framing/Visser synthesis ([`astra-wave2-framing-and-visser.md`](reviews/astra-wave2-framing-and-visser.md)) and blinded primary-paper Roman-cycle derivations by Kimi ([`kimi-blind-visser-cycles.md`](reviews/kimi-blind-visser-cycles.md)) and Devin ([`devin-blind-visser-cycles.md`](reviews/devin-blind-visser-cycles.md)); the five Astra lanes' own closeout reports, verbatim, in [`reviews/astra-wave2-closeouts/`](reviews/astra-wave2-closeouts/).
 - [`HORSESHIT.md`](HORSESHIT.md): candid record of what Wave 2 eliminated at the root and what remains unlinked, approximate, or unbuilt.
 - [`START.md`](START.md), [`sources/`](sources/), [`TERMINAL.md`](TERMINAL.md): problem statement, collected source finds, and session bootstrap notes.
+
+## Evidence status after wave 2 (2026-11-28)
+
+The results above were written by GPT-6.2 Astra and summarised by Gemini 4 Carbon (High). What a later reader of the session logs saw for them:
+
+- Seen in build logs: the Lean `4.36.0` + Mathlib project in `lean/` built on a remote build box ("Build completed successfully (5174 jobs)", axiom reports listing only `propext`, `Classical.choice`, `Quot.sound`); `cargo test --lib` on the fully merged tree (committed as `ed41398`) gave 82 passed, 0 failed; the 20 galaxy tests, including `galaxy_all_cycle_catalog_calibration`, passed after the second galaxy pass. The second galaxy pass's worker stopped on a usage limit before committing; the supervising session ran the tests and made commit `04ca49a` itself.
+- Reported by the session, not re-checked: the numerical values (frame tolerances in km/s, CTC prefixes, slack volumes), the 32/32 Playwright browser checks, and the mathematical content of `FIFO_COMPLEXITY.md` and the Roman-cycle optics. Whether the Lean statements in `lean/` say exactly what item 1 claims has not been audited outside the session.
 
 ## Companion repositories
 
