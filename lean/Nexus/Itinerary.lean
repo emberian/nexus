@@ -1,6 +1,18 @@
 module
 public import Nexus.Worldline
 
+/-!
+# Routes through moving mouths and the return map
+
+Stripped of names: for continuous strictly increasing `f₁, …, fₙ`, intermediate
+values `r₁, …, rₙ₋₁` with `f₁ t < r₁`, `f₂ r₁ < r₂`, …, `fₙ rₙ₋₁ < s` exist iff
+`(fₙ ∘ ⋯ ∘ f₁) t < s` (and the same with `≤`). The `fₖ` are throat maps composed
+with the earliest-arrival maps of `Nexus.Worldline`, so `closed_timelike_iff` says
+a closed route is a closed timelike itinerary at `τ` iff its return map satisfies
+`F τ < τ`. Worldlines and throats are eternal here; finite operating windows are
+not modelled.
+-/
+
 @[expose] public section
 namespace Nexus
 variable {M E : Type*}

@@ -2,6 +2,15 @@ module
 public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.Tactic.Linarith
 
+/-!
+# Concrete kinematic instances
+
+`getchell_B` is one explicit four-site planar tree at cruise speed `7/10` whose
+deployment lags give a negative cycle sum. `boosted_causal_iff` is Lorentz
+invariance of the causal relation in 1+1 dimensions, and `snapshot_thresholds`
+solves two inequalities in `β` (golden ratio and `1/√2`).
+-/
+
 @[expose] public section
 namespace Nexus.Kinematics
 open Real

@@ -5,6 +5,14 @@ public import Mathlib.Order.ConditionallyCompleteLattice.Finset
 public import Mathlib.Algebra.Order.Archimedean.Real.Basic
 public import Mathlib.Tactic.Linarith
 
+/-!
+# Shortest simple-path labels
+
+The standard fact behind Bellman–Ford: if every simple cycle has nonnegative
+cost, the minimum cost over simple paths ending at each vertex satisfies the
+triangle inequality along every edge (`relax`).
+-/
+
 @[expose] public section
 namespace Nexus.Walk
 variable {V : Type*}
@@ -30,6 +38,12 @@ theorem valid_cut (edge : V → V → Prop) (j b : V) (p q : List V) :
   induction p generalizing j with
   | nil => simp [valid]
   | cons i p ih => simp [valid, ih, and_assoc]
+
+theorem cost_nonneg {w : V → V → ℝ} (h : ∀ i j, 0 ≤ w i j) (j : V) (p : List V) :
+    0 ≤ cost w j p := by
+  induction p generalizing j with
+  | nil => exact le_rfl
+  | cons i p ih => exact add_nonneg (ih i) (h i j)
 
 variable (edge : V → V → Prop) (w : V → V → ℝ)
 

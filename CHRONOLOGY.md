@@ -70,7 +70,7 @@ $$T_u(p) := \inf \{ \tau' \in \mathbb{R} : t_u(\tau') - p^0 \ge \|\mathbf{x}_u(\
 
 Around moving mouths, transit durations are nonlinear functions of arrival proper time rather than additive constants. Nevertheless, minimal CTC witnesses **never** wind multiple times around any mouth, even with bounded mouth lifetimes:
 
-**Theorem 2 (Simple-Cycle Reduction Without Staticity — machine-checked in [`proofs/Chronology.lean`](proofs/Chronology.lean)).**
+**Theorem 2 (Simple-Cycle Reduction Without Staticity — for eternal worldlines and throats machine-checked over `MovingNetwork.Route` in [`lean/Nexus/SimpleCycle.lean`](lean/Nexus/SimpleCycle.lean): `violation_iff_simple`, `Route.exists_simple_timelike`, `Route.exists_simple_causal`; the reduced witness uses only throats of the original and may sit at a different mouth and time. The version with operating windows $J_e$ is the prose proof below; [`proofs/Chronology.lean`](proofs/Chronology.lean) has it only for an abstract precedence relation).**
 *In any wormhole network $\mathcal{N}$ (with arbitrary subluminal worldlines and arbitrary operating windows $J_e \subseteq I_u$), a closed timelike itinerary exists if and only if there exists a **simple** closed timelike itinerary visiting **pairwise-distinct** entry mouths $u_1, \dots, u_k \in \mathcal{M}$ ($1 \le k \le |\mathcal{M}|$, $u_i \ne u_j$ for $i \ne j$).*
 
 *Proof.* Take a closed timelike itinerary $(e_1, \tau_1), \dots, (e_k, \tau_k)$ of minimal length $k \ge 1$. Suppose $u_i = u_j =: m$ for some $1 \le i < j \le k$. Both $\tau_i, \tau_j \in I_m$ exist on $\gamma_m$:

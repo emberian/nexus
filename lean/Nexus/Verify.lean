@@ -5,6 +5,7 @@ public import Nexus.Galaxy
 public import Nexus.Griefing
 public import Nexus.KinematicCycles
 public import Nexus.ProperTime
+public import Nexus.Bridge
 meta import Lean.Util.CollectAxioms
 
 @[expose] public section
@@ -100,6 +101,93 @@ theorem lap_earliest (shift τ : ℝ) : (lap shift).earliest τ = τ + shift + 1
   change τ + shift + dist endSite 0 = _
   rw [dist_zero_right, endSite_norm]
 
+noncomputable def spaceSite (i : Bool) : Space := if i then endSite else 0
+
+theorem spaceSite_dist (i j : Bool) : dist (spaceSite i) (spaceSite j) = |point i - point j| := by
+  cases i <;> cases j <;> simp [spaceSite, point, endSite_norm]
+
+/-- The two-mouth pair of `pair`, placed in `ℝ³`. -/
+noncomputable def spair (k : ℝ) : StationaryNetwork Bool Space where
+  site := spaceSite
+  distinct := by
+    intro a b h
+    have hd := spaceSite_dist a b
+    rw [h, dist_self] at hd
+    cases a <;> cases b <;> simp_all [point]
+  mate := (! ·)
+  reciprocal := Bool.not_not
+  disjoint := by decide
+  shift i := k * point (!i) - k * point i
+  reverse_shift i := by simp
+
+theorem spair_potential {k : ℝ} (hk : 0 ≤ k) : (spair k).Potential k (fun i => k*point i) := by
+  refine ⟨fun _ => rfl, fun i j => ?_⟩
+  have h : |k*point j - k*point i| = k * dist (spaceSite i) (spaceSite j) := by
+    rw [spaceSite_dist, ← mul_sub, abs_mul, abs_of_nonneg hk, abs_sub_comm]
+  exact h.le
+
+/-- The safe pair has no closed causal itinerary on reduced routes and no closed
+timelike itinerary on any route. -/
+theorem bridge_witness :
+    (∀ (i : Bool) (r : (spair (1/2)).toMoving.Route i i), (spair (1/2)).RouteReduced r →
+      ∀ τ : ℝ, ¬ r.causalItinerary τ τ) ∧
+    (∀ (i : Bool) (r : (spair (1/2)).toMoving.Route i i) (τ : ℝ), ¬ r.itinerary τ τ) := by
+  have hk : (spair (1/2)).critical < 1 :=
+    ((spair (1/2)).critical_minimal (by norm_num) (spair_potential (by norm_num))).trans_lt
+      (by norm_num)
+  exact ⟨(spair (1/2)).no_closed_causal_iff.2 hk,
+    fun _ r τ => (spair (1/2)).no_closed_timelike hk r τ⟩
+
+noncomputable def backtrack (k : ℝ) : (spair k).toMoving.Route false false :=
+  .cons (N := (spair k).toMoving) false (.last (N := (spair k).toMoving) true false)
+
+/-- Without reducedness the equivalence fails: a throat followed by its own
+inverse returns on the null boundary below the critical ratio. -/
+theorem reduced_route_mutation :
+    (spair (1/2)).critical < 1 ∧ ¬ (spair (1/2)).RouteReduced (backtrack (1/2)) ∧
+      ∀ τ : ℝ, (backtrack (1/2)).causalItinerary τ τ := by
+  refine ⟨((spair (1/2)).critical_minimal (by norm_num) (spair_potential (by norm_num))).trans_lt
+    (by norm_num), fun h => h.1 rfl, fun τ => ?_⟩
+  apply ((backtrack (1/2)).causal_itinerary_iff τ τ).2
+  change (spair (1/2)).toMoving.step true false ((spair (1/2)).toMoving.step false true τ) ≤ τ
+  rw [StationaryNetwork.toMoving_step, StationaryNetwork.toMoving_step]
+  norm_num [StationaryNetwork.arc, StationaryNetwork.exterior, spair, spaceSite, point]
+
+noncomputable def nullLap : (spair 1).toMoving.Route true true :=
+  .last (N := (spair 1).toMoving) true true
+
+/-- At ratio one a reduced route closes on the null boundary. -/
+theorem strict_route_mutation :
+    (spair 1).RouteReduced nullLap ∧ (∀ τ : ℝ, nullLap.causalItinerary τ τ) ∧
+      ¬ (spair 1).critical < 1 := by
+  have hr : (spair 1).RouteReduced nullLap := (by decide : (!true) ≠ true)
+  have hc (τ : ℝ) : nullLap.causalItinerary τ τ := by
+    apply (nullLap.causal_itinerary_iff τ τ).2
+    change (spair 1).toMoving.step true true τ ≤ τ
+    rw [StationaryNetwork.toMoving_step]
+    norm_num [StationaryNetwork.arc, StationaryNetwork.exterior, spair, spaceSite, point,
+      endSite_norm]
+  exact ⟨hr, hc, fun hk => (spair 1).no_closed_causal_iff.2 hk true nullLap hr 0 (hc 0)⟩
+
+noncomputable def doubleLap : (movingExample (-2)).Route false false :=
+  .cons (N := movingExample (-2)) () (lap (-2))
+
+/-- A twice-wound closed timelike route repeats its entry mouth. The reduction
+returns a witness with distinct entry mouths. -/
+theorem simple_cycle_witness :
+    doubleLap.itinerary 0 0 ∧ ¬ doubleLap.sources.Nodup ∧
+    ∃ (k : Bool) (c : (movingExample (-2)).Route k k) (σ : ℝ),
+      c.sources.Nodup ∧ c.throats.length ≤ 2 ∧ c.itinerary σ σ := by
+  have h : doubleLap.itinerary 0 0 := by
+    apply (doubleLap.closed_timelike_iff 0).mp
+    change (lap (-2)).earliest ((lap (-2)).earliest 0) < 0
+    rw [lap_earliest, lap_earliest]
+    norm_num
+  refine ⟨h, ?_, ?_⟩
+  · simp [doubleLap, lap, MovingNetwork.Route.sources, MovingNetwork.Route.throats]
+  · obtain ⟨k, c, σ, hn, _, hc⟩ := doubleLap.exists_simple_timelike h
+    exact ⟨k, c, σ, hn, by simpa using c.simple_length_le hn, hc⟩
+
 theorem moving_and_pruning_witness :
     (lap (-2)).itinerary 0 0 ∧ ∀ t ∈ Set.Icc (0:ℝ) (1/2), t < (lap 0).earliest t := by
   constructor
@@ -173,11 +261,22 @@ run_cmd do
 #print axioms Nexus.StationaryNetwork.soundness
 #print axioms Nexus.StationaryNetwork.completeness
 #print axioms Nexus.StationaryNetwork.positive_cycles_global
+#print axioms Nexus.StationaryNetwork.no_closed_causal_iff
+#print axioms Nexus.StationaryNetwork.no_closed_causal_iff_foliation
+#print axioms Nexus.StationaryNetwork.no_closed_timelike
+#print axioms Nexus.StationaryNetwork.critical_lt_one_iff_foliation
+#print axioms Nexus.MovingNetwork.violation_iff_simple
+#print axioms Nexus.MovingNetwork.Route.exists_simple_causal
+#print axioms Nexus.Verify.reduced_route_mutation
+#print axioms Nexus.Verify.strict_route_mutation
+#print axioms Nexus.Verify.simple_cycle_witness
 #print axioms Nexus.Kinematics.getchell_timelike
 #print axioms Nexus.Kinematics.comoving_no_ctc
 #print axioms Nexus.Kinematics.getchell_B
 #print axioms Nexus.Kinematics.boosted_arrival
 #print axioms Nexus.Kinematics.snapshot_thresholds
+#print axioms Nexus.Galaxy.simultaneous_iff
+#print axioms Nexus.Galaxy.boost_shift
 #print axioms Nexus.Galaxy.midpoint_triangle
 #print axioms Nexus.Galaxy.three_star_loop
 #print axioms Nexus.Galaxy.midpoint_calibration_bound

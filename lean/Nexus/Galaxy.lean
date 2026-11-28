@@ -3,6 +3,20 @@ public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.Tactic.Linarith
 public import Mathlib.Tactic.Ring
 public import Mathlib.Tactic.Module
+public import Nexus.Kinematics
+
+/-!
+# Synchronization shifts of moving stars
+
+`simultaneous_iff` and `boost_shift` are the exact Lorentz statement: two events
+simultaneous in the frame of velocity `u` differ in lab time by `⟪u, Δx⟫`, with
+`Δx` the lab displacement between the two events. `localRest` applies that with
+`Δx` replaced by the catalogue displacement of the two stars at one lab time,
+which ignores their motion during the shift (relative error of order `|u|²`).
+Everything after that is algebra on these inner products: triangle identities,
+one explicit triangle, and Cauchy–Schwarz around a closed chain
+(`calibration_bound`). The theorems here are not stated over `Nexus.Worldline`.
+-/
 
 public section
 namespace Nexus.Galaxy
@@ -16,6 +30,31 @@ structure Star (E : Type*) where
 
 def localRest (a b : Star E) : ℝ := ⟪a.u, b.x - a.x⟫
 noncomputable def midpoint (a b : Star E) : ℝ := ⟪a.u + b.u, b.x - a.x⟫ / 2
+
+/-- Time coordinate of the inertial frame with velocity `u`, divided by its
+Lorentz factor. Its level sets are that frame's simultaneity hyperplanes. -/
+def frameTime (u : E) (p : ℝ × E) : ℝ := p.1 - ⟪u, p.2⟫
+
+/-- Events simultaneous in the frame of velocity `u` differ in lab time by
+exactly `⟪u, Δx⟫`, where `Δx` is their lab displacement. -/
+theorem simultaneous_iff (u : E) (p q : ℝ × E) :
+    frameTime u p = frameTime u q ↔ q.1 - p.1 = ⟪u, q.2 - p.2⟫ := by
+  unfold frameTime
+  rw [inner_sub_right]
+  constructor <;> intro <;> linarith
+
+theorem localRest_exact (a b : Star E) (t s : ℝ) :
+    frameTime a.u (t, a.x) = frameTime a.u (s, b.x) ↔ s - t = localRest a b :=
+  simultaneous_iff a.u (t, a.x) (s, b.x)
+
+/-- The same relation read off the 1+1 Lorentz boost of `Nexus.Kinematics`:
+two events at equal rest-frame time `τ` differ in lab time by `β` times their
+lab displacement. -/
+theorem boost_shift (β τ x y : ℝ) :
+    (Kinematics.boost β τ y).1 - (Kinematics.boost β τ x).1 =
+      β * ((Kinematics.boost β τ y).2 - (Kinematics.boost β τ x).2) := by
+  simp only [Kinematics.boost]
+  ring
 
 def triangle (shift : Star E → Star E → ℝ) (a b c : Star E) : ℝ :=
   shift a b + shift b c + shift c a

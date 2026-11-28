@@ -2,6 +2,16 @@ module
 public import Mathlib.Basic.Real.Basic
 public import Mathlib.Tactic.Linarith
 
+/-!
+# One picket and one bridge
+
+Linear arithmetic on the single inequality
+`0 ≤ (d - lead) + s₁ + s₂ - shift`: where it is strict, where it is tight, and
+that tight points are exactly its Pareto-maximal `(lead, shift)` pairs. The
+star-network reserve `min {d - Δ, s + 2η} - b` computed in `src/griefing.rs` is
+not stated or proved here.
+-/
+
 public section
 namespace Nexus.Griefing
 
