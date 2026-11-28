@@ -1304,10 +1304,9 @@ impl<'a> CalibrationGraph<'a> {
     /// is an arrival (a,h). Only (h,b) with b != a,h can follow it. A fixed
     /// point supplies potentials on every arrival; a predecessor cycle supplies
     /// the opposing walk. The debit leaves slack for floating-point addition.
-    fn negative_cycle(&self, e: f64, model: ErrorModel) -> Option<Vec<usize>> {
-        let n = self.stars.len();
-        let size = n * n;
-        let loss: Vec<_> = (0..size)
+    fn turn_losses(&self, e: f64, model: ErrorModel) -> (Vec<f64>, f64) {
+        let size = self.stars.len() * self.stars.len();
+        let loss = (0..size)
             .map(|i| match model {
                 ErrorModel::Perimeter => e * self.length[i],
                 ErrorModel::Independent => self.support(i, e),
@@ -1319,6 +1318,36 @@ impl<'a> CalibrationGraph<'a> {
         } else {
             0.
         };
+        (loss, credit)
+    }
+
+    fn negative_cycle(&self, e: f64, model: ErrorModel) -> Option<Vec<usize>> {
+        self.relax(e, model).err()
+    }
+
+    /// Check a potential on arrival states directly against every turn:
+    /// `p[(h,b)] <= p[(a,h)] + turn(a,h,b) - loss(h,b) + credit * cancellation(a,h,b)`.
+    /// Summing around any reduced closed walk then bounds its worst-case return
+    /// from below by zero. This does not rely on how the potential was found.
+    fn potential_certifies(&self, e: f64, model: ErrorModel, p: &[f64]) -> bool {
+        let n = self.stars.len();
+        let (loss, credit) = self.turn_losses(e, model);
+        (0..n * n).filter(|&s| s / n != s % n).all(|state| {
+            let h = state % n;
+            (0..n).all(|b| {
+                let k = state * n + b;
+                !self.turn[k].is_finite()
+                    || p[h * n + b]
+                        <= p[state] + (self.turn[k] - loss[h * n + b]) + credit * self.cancellation[k]
+            })
+        })
+    }
+
+    /// Arrival-state potentials at a fixed point, or a predecessor cycle.
+    fn relax(&self, e: f64, model: ErrorModel) -> Result<Vec<f64>, Vec<usize>> {
+        let n = self.stars.len();
+        let size = n * n;
+        let (loss, credit) = self.turn_losses(e, model);
         let mut dist = vec![0.; size];
         let mut pred = vec![usize::MAX; size];
         let mut front: Vec<_> = (0..size).filter(|&i| i / n != i % n).collect();
@@ -1369,7 +1398,7 @@ impl<'a> CalibrationGraph<'a> {
                         v = pred[v];
                     }
                     cycle.reverse();
-                    return Some(cycle);
+                    return Err(cycle);
                 }
             }
             for &i in &next {
@@ -1378,7 +1407,7 @@ impl<'a> CalibrationGraph<'a> {
             front.clear();
             std::mem::swap(&mut front, &mut next);
         }
-        None
+        Ok(dist)
     }
 
     // Every simple quadrilateral has a unique least relay and three cyclic
@@ -2174,6 +2203,17 @@ mod router_census_tests {
                 assert!(margin < 0. && (margin - w.return_margin_yr).abs() < 1e-13);
             }
             assert!(ind.return_margin_yr < 0. && forge.return_margin_yr < 0.);
+            // The safe endpoints are certificates, not search outcomes: verify the
+            // potentials turn by turn, and see the same check refuse the witness speed.
+            let g = CalibrationGraph::new(&stars, router).unwrap();
+            for (model, safe, failing) in [
+                (ErrorModel::Independent, audit.independent_safe_beta, ind.beta),
+                (ErrorModel::SharedForge, audit.forge_safe_beta, forge.beta),
+            ] {
+                let p = g.relax(safe, model).expect("safe endpoint has potentials");
+                assert!(g.potential_certifies(safe, model, &p));
+                assert!(!g.potential_certifies(failing * (1. + 1e-6), model, &p));
+            }
             assert!(
                 ind.beta >= audit.independent_safe_beta
                     && ind.beta < audit.independent_safe_beta * (1. + 1e-8)
@@ -2226,6 +2266,38 @@ mod router_census_tests {
                     if let Some(ref f) = census.first_ctc {
                         assert!(f.return_shift_yr < 0.0);
                         assert_eq!(f.cycle.first(), f.cycle.last());
+                        // Replay the witness from the commissioning rule itself, and
+                        // certify the preceding prefix by potentials checked edge by edge.
+                        let clock = |a: usize, b: usize| {
+                            let c = commissioned_offset(
+                                &stars[a.min(b)],
+                                &stars[a.max(b)],
+                                0.0,
+                                convention,
+                            )
+                            .unwrap();
+                            if a < b {
+                                c
+                            } else {
+                                -c
+                            }
+                        };
+                        let replay: f64 = f.cycle.windows(2).map(|w| clock(w[0], w[1]) + h).sum();
+                        assert!(replay < 0.0 && (replay - f.return_shift_yr).abs() < 1e-12);
+                        assert!(f.cycle.iter().all(|&v| v < f.relay_count));
+                        let m = f.relay_count - 1;
+                        let mut p = vec![0.0_f64; m];
+                        for _ in 0..m {
+                            for a in 0..m {
+                                for b in 0..m {
+                                    if a != b {
+                                        p[b] = p[b].min(p[a] + clock(a, b) + h);
+                                    }
+                                }
+                            }
+                        }
+                        assert!((0..m).all(|a| (0..m)
+                            .all(|b| a == b || p[b] <= p[a] + clock(a, b) + h)));
                     }
                     println!("router n={n} h={h:.9} convention={convention:?} {census:?}");
                     if n == 126 && h < 0.03 {

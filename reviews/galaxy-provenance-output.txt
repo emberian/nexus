@@ -1,0 +1,20 @@
+A rows 199 B rows 126 B with Gaia id 48
+HYG-copied rows: 277 component mismatches: 0
+TAP failed https://gea.esac.esa.int/tap-server/tap/sync AttributeError("'NoneType' object has no attribute 'lower'")
+TAP service: https://gaia.ari.uni-heidelberg.de/tap/sync
+TAP failed https://gea.esac.esa.int/tap-server/tap/sync AttributeError("'NoneType' object has no attribute 'lower'")
+TAP service: https://gaia.ari.uni-heidelberg.de/tap/sync
+HIP  91262 Vega               |x|     7.679 pc  dpos 1.09e-04 pc  dvel 3.07e-03 km/s  speed   17.59 km/s  <- HYG ra/dec/dist/pm/rv
+HIP  28500 HIP 28500          |x|  1734.989 pc  dpos 2.41e-12 pc  dvel 1.34e-09 km/s  speed   20.82 km/s  <- Gaia DR3 TAP (plx S/N 17, G 5.95, HIP per Gaia 28500, HYG dist 704.2254 pc)
+HIP  89596 HIP 89596          |x|  1741.544 pc  dpos 1.03e-11 pc  dvel 6.22e-10 km/s  speed    9.99 km/s  <- Gaia DR3 TAP (plx S/N 21, G 7.68, HIP per Gaia 89596, HYG dist 285.7143 pc)
+HIP  40233 HIP 40233          |x|  1756.550 pc  dpos 1.21e-11 pc  dvel 3.04e-09 km/s  speed   50.47 km/s  <- Gaia DR3 TAP (plx S/N 33, G 6.64, HIP per Gaia 40233, HYG dist 523.5602 pc)
+HIP  97598 HIP 97598          |x|   408.163 pc  dpos 5.84e-04 pc  dvel 5.22e-03 km/s  speed   71.62 km/s  <- HYG ra/dec/dist/pm/rv
+HIP  94730 HIP 94730          |x|  1700.711 pc  dpos 3.75e-11 pc  dvel 5.05e-09 km/s  speed   74.48 km/s  <- Gaia DR3 TAP (plx S/N 22, G 6.28, HIP per Gaia 94730, HYG dist 775.1938 pc)
+HIP  22372 HIP 22372          |x|   110.620 pc  dpos 2.50e-04 pc  dvel 4.01e-03 km/s  speed   32.07 km/s  <- HYG ra/dec/dist/pm/rv
+HIP  16203 HIP 16203          |x|   534.759 pc  dpos 6.25e-05 pc  dvel 1.64e-03 km/s  speed   25.90 km/s  <- HYG ra/dec/dist/pm/rv
+HIP  26032 HIP 26032          |x|   997.543 pc  dpos 6.41e-12 pc  dvel 1.43e-09 km/s  speed   21.36 km/s  <- Gaia DR3 TAP (plx S/N 43, G 6.71, HIP per Gaia 26032, HYG dist 649.3506 pc)
+HIP  78955 HIP 78955          |x|    27.107 pc  dpos 1.44e-04 pc  dvel 5.29e-03 km/s  speed   37.21 km/s  <- HYG ra/dec/dist/pm/rv
+HIP  96725 HIP 96725          |x|    45.454 pc  dpos 1.55e-04 pc  dvel 9.71e-03 km/s  speed   56.42 km/s  <- HYG ra/dec/dist/pm/rv
+HIP  37999 HIP 37999          |x|  1217.611 pc  dpos 2.09e-12 pc  dvel 1.23e-08 km/s  speed  179.96 km/s  <- Gaia DR3 TAP (plx S/N 34, G 8.10, HIP per Gaia 37999, HYG dist 781.25 pc)
+HIP  33123 HIP 33123          |x|   833.334 pc  dpos 2.10e-04 pc  dvel 3.73e-03 km/s  speed   25.03 km/s  <- HYG ra/dec/dist/pm/rv
+HIP  15861 64    Ari          |x|    63.776 pc  dpos 1.16e-04 pc  dvel 4.42e-03 km/s  speed   20.81 km/s  <- HYG ra/dec/dist/pm/rv
