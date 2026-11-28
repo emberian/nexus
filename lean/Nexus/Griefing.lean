@@ -32,5 +32,19 @@ theorem lead_margin_conservation (d a b s₁ s₂ shift : ℝ) :
   unfold cycleSlack picketMargin
   linarith
 
+/-- Among all warnings and nonnegative-slack bridges at fixed geometry,
+the null bridge at each allowable lead is Pareto maximal. Conversely any
+strictly positive slack allows a larger bridge at that same lead. -/
+theorem pareto_iff {d lead s₁ s₂ shift : ℝ} (valid : lead ∈ Set.Ico 0 d)
+    (safe : 0 ≤ cycleSlack d lead s₁ s₂ shift) :
+    (∀ a ∈ Set.Ico 0 d, ∀ b, lead ≤ a → shift ≤ b → 0 ≤ cycleSlack d a s₁ s₂ b →
+      a = lead ∧ b = shift) ↔ shift = d+s₁+s₂-lead := by
+  simp only [slack_eq] at safe ⊢
+  constructor
+  · intro maximal
+    exact (maximal lead valid (d+s₁+s₂-lead) le_rfl (by linarith) (by linarith)).2.symm
+  · intro h a _ b ha hb hs
+    exact ⟨by linarith, by linarith⟩
+
 end Nexus.Griefing
 end
