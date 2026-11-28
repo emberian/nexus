@@ -24,9 +24,18 @@ Neither Orion's Arm rule holds as stated, and they fail in opposite directions:
   - [`src/nexus_canon.rs`](src/nexus_canon.rs): 126-relay ($K_{126}$, $7,875$ wormholes) model on synthetic hexagonal coordinates, one-sided vs. bilateral linelayer schedules, FCC packing check, and Roman-ring *Buy Time Machine* bounds.
   - [`src/game.rs`](src/game.rs) & [`src/bin/nexus.rs`](src/bin/nexus.rs): solo tactical prototype (*Causal Fortress*) where visibility and move legality use only the local past light cone $J^-_{\mathcal{N}}(p)$, and cycles resolve at the first horizon by pinching the least-stable throat ($\Lambda = \sigma \mu$) and propagating its blast shell at $c$.
 - [`web/index.html`](web/index.html): standalone HTML/JS Minkowski diagram and 1+1D *Causal Fortress* sketch (`open web/index.html` locally; separate JS physics loop, not compiled from `src/`).
+- [`HORSESHIT.md`](HORSESHIT.md): blunt audit of what here is still duplicated in JS, `f64`-approximate, frame-broken on boosted cascades, capped at 6-hop DFS, or unbuilt.
 - [`START.md`](START.md): the first hard problem.
 - [`sources/`](sources/): the finds this came from, as collected on 2026-11-27 in [nextember](https://github.com/emberian/nextember). Quoted posts are primary; the commentary around them is not.
 - [`TERMINAL.md`](TERMINAL.md): how to start a working session here.
+
+## Companion repositories
+
+Three pieces of this problem connect directly to work in sister repositories:
+
+- **[`obend`](https://github.com/emberian/obend):** Continuous-thrust Rindler or orbital mouth worldlines and continuous chronology-horizon barriers ($F_C(\tau) - \tau > 0$ across a trajectory tube) are the Lorentzian counterpart of `Obend.Analysis.Flowpipe`'s validated Picard–Lie interval ODE enclosures (`verifyTrajectorySafety`). Exporting a proved rational foliation and witness checker from Lean over C FFI (`@[export]`) also closes the current split between `proofs/Chronology.lean` and `src/`.
+- **[`dregg`](https://github.com/emberian/dregg):** In a multiplayer match—or the interstellar polity of [`sources/12-astra-hn.md`](sources/12-astra-hn.md), where a colony lawfully votes under a charter already repealed outside its past light cone—turns form a causal partial order along $(M/\!\sim, \preceq)$ rather than a single global block height. Each ship or mouth is a linear cell along its proper time $\tau$: issuing two incompatible burns from the same $\tau_0$ into spacelike-separated cones is equivocation, and authority or revocation travels only inside $J^+_{\mathcal{N}}$.
+- **[`minidregg`](https://github.com/emberian/minidregg):** Hosting a match inside a sandboxed `grain-runtime` process lets `observe(p)` return only $J^-_{\mathcal{N}}(p)$ over the wire, so spacelike-hidden enemy linelayers never sit in a player's browser memory waiting to be read. And `World.admit` laws with constructive refusals (`can --any`) fit the wormhole exchange in [`sources/14-astra-sf.md`](sources/14-astra-sf.md): a proposed link $(u, v, \Delta t)$ that breaks the Nexus foliation is refused naming the violated cycle $C$ together with the admissible offset window $(\Delta t_{\min}, \Delta t_{\max})$.
 
 ## Running
 
