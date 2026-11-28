@@ -136,6 +136,13 @@ theorem foliation_iff : (∀ c ∈ N.simpleCycles, 0 < N.weight c) ↔
   · rintro ⟨_, _, hk, ψ, hp⟩ c hc
     exact N.soundness hk hp c hc.2
 
+theorem all_cycles_iff_simple :
+    (∀ c, N.Reduced c → 0 < N.weight c) ↔ ∀ c ∈ N.simpleCycles, 0 < N.weight c := by
+  refine ⟨fun h c hc => h c hc.2, ?_⟩
+  intro h
+  obtain ⟨hk, ψ, hp⟩ := N.completeness h
+  exact N.soundness hk hp
+
 theorem positive_cycles_global (h : ∀ c ∈ N.simpleCycles, 0 < N.weight c) :
     ∃ Ψ : X → ℝ, LipschitzWith ⟨N.critical, N.critical_nonneg⟩ Ψ ∧
       (∀ t i, t + N.shift i - Ψ (N.site (N.mate i)) = t - Ψ (N.site i)) ∧
