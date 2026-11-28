@@ -207,6 +207,31 @@ impl InertialRay {
             }
         }
     }
+
+    /// Exact latest causal emission proper time `L_u(obs) = sup { τ : γ_u(τ) ⪯ obs }`
+    /// (past-light-cone intersection of `obs` with this inertial worldline):
+    /// unique root τ of `obs.t - t_u(τ) = ‖obs.x - x_u(τ)‖`.
+    /// In the ray's rest frame this is `dt_rest - d_rest`, rationalized when `dt_rest > 0`
+    /// as `-η(Δ, Δ) / (dt_rest + d_rest)` to prevent cancellation near the future null cone.
+    pub fn latest_causal_emission(&self, obs: Event4) -> f64 {
+        let dt = obs.t - self.p0.t;
+        let dx = obs.x.sub(self.p0.x);
+        let dt_rest = self.gamma * (dt - self.vel.dot(dx));
+        let r = dx.sub(self.vel.scale(dt));
+        let vr = self.vel.dot(r);
+        let d_rest = (r.norm_sq() + (self.gamma * vr) * (self.gamma * vr)).sqrt();
+
+        if dt_rest <= 0.0 {
+            dt_rest - d_rest
+        } else {
+            let denom = dt_rest + d_rest;
+            if denom == 0.0 {
+                0.0
+            } else {
+                -obs.interval_sq_from(self.p0) / denom
+            }
+        }
+    }
 }
 
 /// Clock-lag slope κ(β) = (1 - sqrt(1 - β^2)) / β = β / (1 + sqrt(1 - β^2)) ∈ [0, 1)

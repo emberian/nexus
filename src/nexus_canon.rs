@@ -7,7 +7,7 @@
 //! 8,332 years at <= 0.74c, and verifies the resulting 7,875-link network is CTC-free.
 
 use crate::spacetime::{linelayer_shift_per_ly, linelayer_speed_for_slope, Vec3, AU_PER_LY};
-use crate::static_net::{ChronologyReport, StaticNetwork};
+use crate::static_net::StaticNetwork;
 
 /// Maximum non-void linelayer cruise speed in Orion's Arm (`γ <= 1.5` -> ~0.74c).
 pub const OA_MAX_LINELAYER_BETA: f64 = 0.74;
@@ -420,6 +420,7 @@ pub fn buy_time_machine_speedup(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::static_net::ChronologyReport;
 
     #[test]
     fn canon_sphere_packing_confirms_footnote_2_inversion() {

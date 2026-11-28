@@ -102,6 +102,59 @@ impl PiecewiseWorldline {
         let clamped = local_tau.clamp(0.0, seg.tau_end - seg.tau_start);
         Some(seg.tau_start + clamped)
     }
+
+    /// Exact latest proper time `τ ∈ [tau_min, tau_max]` on this worldline lying in the
+    /// ambient causal past `J^-(obs)` (`obs.t - t(τ) >= ‖obs.x - x(τ)‖`), or `None` if even
+    /// the worldline's birth event at `tau_min` has not yet entered `J^-(obs)`.
+    pub fn latest_causal_emission(&self, obs: Event4) -> Option<f64> {
+        let g_at = |ev: Event4| -> f64 { (obs.t - ev.t) - obs.x.dist(ev.x) };
+
+        let first_ev = self.segments.first()?.ray.p0;
+        if g_at(first_ev) < 0.0 {
+            return None;
+        }
+
+        let last = self.segments.last()?;
+        let last_ev = last.ray.event_at(last.tau_end - last.tau_start);
+        if g_at(last_ev) >= 0.0 {
+            return Some(self.tau_max());
+        }
+
+        // `g_at(γ(τ))` is strictly decreasing in τ; find the unique segment where `g_at(end) < 0`:
+        let seg_idx = self.segments.partition_point(|seg| {
+            let end_ev = seg.ray.event_at(seg.tau_end - seg.tau_start);
+            g_at(end_ev) >= 0.0
+        });
+        let seg = &self.segments[seg_idx];
+        let local_tau = seg.ray.latest_causal_emission(obs);
+        let clamped = local_tau.clamp(0.0, seg.tau_end - seg.tau_start);
+        Some(seg.tau_start + clamped)
+    }
+
+    /// Boosts every segment of this piecewise-inertial worldline into a frame moving at `vel`,
+    /// preserving all proper-time breakpoints `[tau_start, tau_end]` identically.
+    pub fn boost(&self, vel: Vec3) -> Self {
+        let segments = self
+            .segments
+            .iter()
+            .map(|seg| {
+                let dur = (seg.tau_end - seg.tau_start).max(1.0);
+                let p0_b = seg.ray.p0.boost(vel);
+                let p1_b = seg.ray.event_at(dur).boost(vel);
+                let dt_b = p1_b.t - p0_b.t;
+                let v_b = p1_b.x.sub(p0_b.x).scale(1.0 / dt_b);
+                WorldlineSegment {
+                    tau_start: seg.tau_start,
+                    tau_end: seg.tau_end,
+                    ray: InertialRay::new(p0_b, v_b),
+                }
+            })
+            .collect();
+        Self {
+            label: self.label.clone(),
+            segments,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

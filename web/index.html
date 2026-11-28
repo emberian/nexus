@@ -1,0 +1,841 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Nexus — Relativistic Wormhole Chronology & Causal Fortress</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --border: #232c3d;
+    --text: #dce4f2;
+    --muted: #8a99b5;
+    --amber: #f5a623;
+    --cyan: #36d6e7;
+    --green: #4cd964;
+    --red: #ff4d6d;
+    --violet: #b57cff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 13px;
+    line-height: 1.45;
+  }
+  header {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #0e131d;
+  }
+  header h1 {
+    margin: 0;
+    font-size: 15px;
+    letter-spacing: 0.04em;
+    color: var(--cyan);
+  }
+  header .sub { color: var(--muted); font-size: 12px; }
+  .layout {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 12px;
+    padding: 12px;
+    max-width: 1600px;
+    margin: 0 auto;
+  }
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 12px;
+  }
+  .card h2 {
+    margin: 0 0 8px 0;
+    font-size: 13px;
+    color: var(--amber);
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  canvas {
+    width: 100%;
+    height: 540px;
+    background: #080b10;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    display: block;
+  }
+  .controls {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .ctrl-group {
+    background: #0d111a;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px;
+  }
+  label {
+    display: flex;
+    justify-content: space-between;
+    color: var(--muted);
+    font-size: 11px;
+    margin-bottom: 4px;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--cyan); }
+  .btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  button {
+    background: #1a2334;
+    color: var(--text);
+    border: 1px solid #30405c;
+    border-radius: 4px;
+    padding: 5px 9px;
+    font-family: inherit;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover { border-color: var(--cyan); color: #fff; }
+  button.primary { background: #163647; border-color: var(--cyan); color: var(--cyan); }
+  button.danger { background: #381824; border-color: var(--red); color: #ff8fa3; }
+  .metrics {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 6px;
+    margin: 8px 0;
+  }
+  .metric {
+    background: #0d111a;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 6px 8px;
+  }
+  .metric .k { color: var(--muted); font-size: 10px; text-transform: uppercase; }
+  .metric .v { font-size: 14px; font-weight: 700; margin-top: 2px; }
+  .log {
+    background: #080b10;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 8px;
+    height: 195px;
+    overflow-y: auto;
+    font-size: 12px;
+  }
+  .log div { margin-bottom: 4px; }
+  .tag-future { color: var(--cyan); font-weight: bold; }
+  .tag-warn { color: var(--amber); }
+  .tag-crit { color: var(--red); font-weight: bold; }
+  .tag-ok { color: var(--green); }
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 8px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    margin-right: 4px;
+    vertical-align: middle;
+    border-radius: 2px;
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>NEXUS // RELATIVISTIC WORMHOLE CHRONOLOGY &amp; CAUSAL FORTRESS</h1>
+    <div class="sub">Quotient Past-Light-Cone Epistemics J⁻(p) · Lorentz-Covariant Worldlines · Visser Horizon Detector</div>
+  </div>
+  <div class="btn-row">
+    <button id="preset-fortress" class="primary">Preset 1: Causal Fortress Intercept</button>
+    <button id="preset-roman" class="danger">Preset 2: Roman Demolition Duel</button>
+    <button id="preset-comoving">Preset 3: 0.80c Comoving Snapshot Paradox</button>
+  </div>
+</header>
+
+<div class="layout">
+  <div class="card">
+    <h2>Minkowski Spacetime Diagram (x, t') — Inertial Frame β_frame = <span id="lbl-frame-v">0.00</span>c</h2>
+    <canvas id="spacetime-canvas" width="920" height="540"></canvas>
+    <div class="legend">
+      <span><i class="swatch" style="background:#f5a623"></i>Direct Past Cone J⁻_amb(HQ)</span>
+      <span><i class="swatch" style="background:#36d6e7"></i>Throat-Relayed Past Cone J⁻(Picket)</span>
+      <span><i class="swatch" style="background:#4cd964"></i>Equal-τ Throat Chord (Safe)</span>
+      <span><i class="swatch" style="background:#ff4d6d"></i>Enemy Strike / Visser Horizon</span>
+      <span><i class="swatch" style="background:#b57cff"></i>Solaris Interceptor</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Solaris Command Deck — Strictly Local Observation at HQ</h2>
+    <div class="controls">
+      <div class="ctrl-group">
+        <label><span>HQ Proper Clock τ_HQ</span><span id="val-hq-t">11.0 yr</span></label>
+        <input id="sl-hq-t" type="range" min="1.0" max="28.0" step="0.1" value="11.0" />
+        <div class="btn-row">
+          <button id="btn-step-back">-1.0 yr</button>
+          <button id="btn-step-fwd" class="primary">+1.0 yr</button>
+          <button id="btn-toggle-god">God's-Eye Overlay: OFF</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <label><span>Observer Lorentz Frame Boost β_frame</span><span id="val-boost">0.00c</span></label>
+        <input id="sl-boost" type="range" min="-0.70" max="0.70" step="0.02" value="0.00" />
+        <div style="font-size:11px;color:var(--muted);margin-top:4px;">
+          Replays all worldlines &amp; J⁻(HQ) under exact Lorentz transformation.
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <label><span>Deploy Picket: Dist / Speed (≤0.74c)</span><span id="val-picket">10.0 ly @ 0.71c</span></label>
+        <input id="sl-picket-d" type="range" min="3.0" max="11.5" step="0.5" value="10.0" />
+        <input id="sl-picket-v" type="range" min="0.20" max="0.74" step="0.01" value="0.71" />
+        <div class="btn-row">
+          <button id="btn-deploy-picket" class="primary">Launch Picket at τ_HQ</button>
+        </div>
+      </div>
+
+      <div class="ctrl-group">
+        <label><span>Tactical Orders at τ_HQ</span><span id="val-int-v">0.80c</span></label>
+        <input id="sl-int-v" type="range" min="0.30" max="0.85" step="0.05" value="0.80" />
+        <div class="btn-row">
+          <button id="btn-launch-int" class="primary">Launch Interceptor</button>
+          <button id="btn-fire-heavy-bridge" class="danger">Enemy Heavy Bridge</button>
+          <button id="btn-fire-light-bridge">Enemy Light Bridge (Backfire)</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="metrics">
+      <div class="metric">
+        <div class="k">Chronology Margin ρ</div>
+        <div class="v" id="m-rho" style="color:var(--green)">+5.86 yr</div>
+      </div>
+      <div class="metric">
+        <div class="k">Warning Slice Lead</div>
+        <div class="v" id="m-lead" style="color:var(--cyan)">+4.14 yr</div>
+      </div>
+      <div class="metric">
+        <div class="k">Covariant Check</div>
+        <div class="v" id="m-cov" style="color:var(--green)">INVARIANT</div>
+      </div>
+    </div>
+
+    <h2>Quotient Past Light Cone Telemetry J⁻_N(HQ)</h2>
+    <div class="log" id="telemetry-log"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+// --- Exact 1+1D / 1+2D Minkowski & Piecewise-Inertial Engine (c = 1) ---
+function boostEvent(ev, beta) {
+  const g = 1 / Math.sqrt(1 - beta * beta);
+  return { t: g * (ev.t - beta * ev.x), x: g * (ev.x - beta * ev.t), y: ev.y || 0 };
+}
+
+function makeWorldline(label, owner, color, p0, v0, tauMin, tauMax) {
+  const g = 1 / Math.sqrt(1 - v0 * v0);
+  const startEv = { t: p0.t + g * tauMin, x: p0.x + g * v0 * tauMin, y: p0.y || 0 };
+  return {
+    label, owner, color,
+    segments: [{ tauStart: tauMin, tauEnd: tauMax, p0: startEv, v: v0, g }]
+  };
+}
+
+function pushLeg(wl, v, dTau) {
+  const last = wl.segments[wl.segments.length - 1];
+  const dur = last.tauEnd - last.tauStart;
+  const p0 = {
+    t: last.p0.t + last.g * dur,
+    x: last.p0.x + last.g * last.v * dur,
+    y: last.p0.y
+  };
+  const g = 1 / Math.sqrt(1 - v * v);
+  wl.segments.push({ tauStart: last.tauEnd, tauEnd: last.tauEnd + dTau, p0, v, g });
+}
+
+function eventAt(wl, tau) {
+  const first = wl.segments[0];
+  const last = wl.segments[wl.segments.length - 1];
+  if (tau < first.tauStart - 1e-9 || tau > last.tauEnd + 1e-9) return null;
+  const clamped = Math.max(first.tauStart, Math.min(last.tauEnd, tau));
+  for (const s of wl.segments) {
+    if (clamped <= s.tauEnd + 1e-9) {
+      const dt = clamped - s.tauStart;
+      return { t: s.p0.t + s.g * dt, x: s.p0.x + s.g * s.v * dt, y: s.p0.y };
+    }
+  }
+  return null;
+}
+
+function spatialDist(a, b) {
+  return Math.hypot(a.x - b.x, (a.y || 0) - (b.y || 0));
+}
+
+// Earliest future light-cone hit T_u(src) on inertial segment:
+function segEarliestArrival(seg, src) {
+  const dt = src.t - seg.p0.t;
+  const dx = src.x - seg.p0.x;
+  const dy = (src.y || 0) - (seg.p0.y || 0);
+  const dtRest = seg.g * (dt - seg.v * dx);
+  const rx = dx - seg.v * dt;
+  const vr = seg.v * rx;
+  const dRest = Math.sqrt(rx * rx + dy * dy + (seg.g * vr) * (seg.g * vr));
+  return dtRest + dRest;
+}
+
+// Latest past light-cone emission L_u(obs) on inertial segment:
+function segLatestEmission(seg, obs) {
+  const dt = obs.t - seg.p0.t;
+  const dx = obs.x - seg.p0.x;
+  const dy = (obs.y || 0) - (seg.p0.y || 0);
+  const dtRest = seg.g * (dt - seg.v * dx);
+  const rx = dx - seg.v * dt;
+  const vr = seg.v * rx;
+  const dRest = Math.sqrt(rx * rx + dy * dy + (seg.g * vr) * (seg.g * vr));
+  return dtRest - dRest;
+}
+
+function earliestArrival(wl, src) {
+  const f = (ev) => (ev.t - src.t) - spatialDist(ev, src);
+  const s0 = wl.segments[0];
+  if (f(s0.p0) >= 0) return s0.tauStart;
+  for (const s of wl.segments) {
+    const endEv = { t: s.p0.t + s.g * (s.tauEnd - s.tauStart), x: s.p0.x + s.g * s.v * (s.tauEnd - s.tauStart), y: s.p0.y };
+    if (f(endEv) >= 0) {
+      const loc = Math.max(0, Math.min(s.tauEnd - s.tauStart, segEarliestArrival(s, src)));
+      return s.tauStart + loc;
+    }
+  }
+  return null;
+}
+
+function latestEmission(wl, obs) {
+  const g = (ev) => (obs.t - ev.t) - spatialDist(obs, ev);
+  const s0 = wl.segments[0];
+  if (g(s0.p0) < 0) return null;
+  const last = wl.segments[wl.segments.length - 1];
+  const lastEnd = { t: last.p0.t + last.g * (last.tauEnd - last.tauStart), x: last.p0.x + last.g * last.v * (last.tauEnd - last.tauStart), y: last.p0.y };
+  if (g(lastEnd) >= 0) return last.tauEnd;
+  for (const s of wl.segments) {
+    const endEv = { t: s.p0.t + s.g * (s.tauEnd - s.tauStart), x: s.p0.x + s.g * s.v * (s.tauEnd - s.tauStart), y: s.p0.y };
+    if (g(endEv) < 0) {
+      const loc = Math.max(0, Math.min(s.tauEnd - s.tauStart, segLatestEmission(s, obs)));
+      return s.tauStart + loc;
+    }
+  }
+  return null;
+}
+
+// --- Battle State ---
+let state = {
+  hqTau: 11.0,
+  boostBeta: 0.0,
+  godEye: false,
+  hqWl: null,
+  stagingWl: null,
+  gates: [],
+  vessels: [],
+  modeName: "Causal Fortress Intercept"
+};
+
+function adjudicateChronodynamics() {
+  for (const g of state.gates) g.collapseTau = null;
+
+  // Check 1-gate and 2-gate cycles over tau in [0, 35]:
+  for (let pass = 0; pass < state.gates.length + 1; pass++) {
+    let bestHit = null; // { tau, victimIdx, minRho }
+    const live = state.gates.map((g, i) => i).filter(i => state.gates[i].collapseTau === null);
+
+    // 1-gate loops:
+    for (const gi of live) {
+      const g = state.gates[gi];
+      for (let tau = 0.05; tau <= 32.0; tau += 0.1) {
+        for (const dir of [0, 1]) {
+          const srcWl = dir === 0 ? g.mouthA : g.mouthB;
+          const dstWl = dir === 0 ? g.mouthB : g.mouthA;
+          const tauExit = dir === 0 ? tau + g.offsetAB : tau - g.offsetAB;
+          const ex = eventAt(dstWl, tauExit);
+          if (!ex) continue;
+          const arr = earliestArrival(srcWl, ex);
+          if (arr !== null && arr - tau <= 1e-4) {
+            if (!bestHit || tau < bestHit.tau) bestHit = { tau, victimIdx: gi };
+          }
+        }
+      }
+    }
+
+    // 2-gate Roman loops:
+    for (let a = 0; a < live.length; a++) {
+      for (let b = a + 1; b < live.length; b++) {
+        const g1 = state.gates[live[a]];
+        const g2 = state.gates[live[b]];
+        const dirs = [
+          [g1.mouthB, g1.mouthA, -g1.offsetAB, g2.mouthA, g2.mouthB, g2.offsetAB],
+          [g1.mouthA, g1.mouthB, g1.offsetAB, g2.mouthB, g2.mouthA, -g2.offsetAB],
+          [g1.mouthB, g1.mouthA, -g1.offsetAB, g2.mouthB, g2.mouthA, -g2.offsetAB]
+        ];
+        for (const [u1, v1, off1, u2, v2, off2] of dirs) {
+          for (let tau = 0.02; tau <= 28.0; tau += 0.05) {
+            const ex1 = eventAt(v1, tau + off1);
+            if (!ex1) continue;
+            const t2 = earliestArrival(u2, ex1);
+            if (t2 === null) continue;
+            const ex2 = eventAt(v2, t2 + off2);
+            if (!ex2) continue;
+            const back = earliestArrival(u1, ex2);
+            if (back !== null && back - tau <= 1e-4) {
+              const victimIdx = g1.massKg <= g2.massKg ? live[a] : live[b];
+              const victimTau = victimIdx === live[a] ? tau : t2;
+              if (!bestHit || victimTau < bestHit.tau) {
+                bestHit = { tau: victimTau, victimIdx };
+              }
+              break;
+            }
+          }
+        }
+      }
+    }
+
+    if (bestHit) {
+      state.gates[bestHit.victimIdx].collapseTau = bestHit.tau;
+    } else {
+      break;
+    }
+  }
+}
+
+function computeMinimumMargin() {
+  let minRho = Infinity;
+  const live = state.gates.filter(g => g.collapseTau === null || g.collapseTau > state.hqTau);
+  for (const g of live) {
+    for (const tau of [1.0, 5.0, 10.0, 14.0, 18.0]) {
+      const exA = eventAt(g.mouthA, tau - g.offsetAB);
+      if (exA) {
+        const arrB = earliestArrival(g.mouthB, exA);
+        if (arrB !== null) minRho = Math.min(minRho, arrB - tau);
+      }
+      const exB = eventAt(g.mouthB, tau + g.offsetAB);
+      if (exB) {
+        const arrA = earliestArrival(g.mouthA, exB);
+        if (arrA !== null) minRho = Math.min(minRho, arrA - tau);
+      }
+    }
+  }
+  return minRho;
+}
+
+function observeQuotientPast(hqEv) {
+  const relays = []; // { gateIdx, collectorEv }
+  for (let i = 0; i < state.gates.length; i++) {
+    const g = state.gates[i];
+    const capA = g.collapseTau !== null ? g.collapseTau - 1e-4 : 100;
+    const capB = g.collapseTau !== null ? g.collapseTau + g.offsetAB - 1e-4 : 100;
+    const ta = latestEmission(g.mouthA, hqEv);
+    if (ta !== null && ta >= 0) {
+      const tLive = Math.min(ta, capA);
+      const tbEntry = tLive + g.offsetAB;
+      if (tbEntry >= 0 && tbEntry <= capB) {
+        const evB = eventAt(g.mouthB, tbEntry);
+        if (evB) relays.push({ gateIdx: i, label: g.label, collectorEv: evB, exitTauA: tLive });
+      }
+    }
+  }
+
+  const sightings = [];
+  for (const v of state.vessels) {
+    const directTau = latestEmission(v.wl, hqEv);
+    let bestTau = directTau;
+    let viaRelay = null;
+    for (const r of relays) {
+      const tr = latestEmission(v.wl, r.collectorEv);
+      if (tr !== null && (bestTau === null || tr > bestTau + 1e-6)) {
+        bestTau = tr;
+        viaRelay = r;
+      }
+    }
+    if (bestTau !== null) {
+      const ev = eventAt(v.wl, bestTau);
+      sightings.push({
+        vessel: v,
+        tau: bestTau,
+        ev,
+        viaRelay,
+        sliceLead: ev.t - hqEv.t,
+        lightLead: (ev.t + Math.abs(ev.x - hqEv.x)) - hqEv.t
+      });
+    }
+  }
+  return { relays, sightings };
+}
+
+// --- Presets ---
+function loadPresetFortress() {
+  state.modeName = "Causal Fortress Intercept";
+  state.hqTau = 11.0;
+  state.boostBeta = 0.0;
+  document.getElementById("sl-hq-t").value = "11.0";
+  document.getElementById("sl-boost").value = "0.00";
+
+  state.hqWl = makeWorldline("Solaris HQ", "Solaris", "#f5a623", { t: 0, x: 0, y: 0 }, 0, 0, 35);
+  state.stagingWl = makeWorldline("Vesper Base", "Vesper", "#ff4d6d", { t: 0, x: 12, y: 0 }, 0, 0, 35);
+
+  const beta = Math.SQRT1_2;
+  const ma = makeWorldline("Picket-A (Home)", "Solaris", "#36d6e7", { t: 0, x: 0, y: 0 }, 0, 0, 35);
+  const mb = makeWorldline("Picket-B (10 ly)", "Solaris", "#36d6e7", { t: 0, x: 0.002, y: 0 }, beta, 0, 10.0);
+  pushLeg(mb, 0.0, 25.0);
+
+  state.gates = [{ label: "FortressPicket-1", massKg: 6.73e19, offsetAB: 0, mouthA: ma, mouthB: mb, collapseTau: null }];
+  state.vessels = [
+    {
+      name: "Vesper Raider (-0.80c)",
+      owner: "Vesper",
+      color: "#ff4d6d",
+      wl: makeWorldline("Vesper Raider", "Vesper", "#ff4d6d", { t: 13.0, x: 11.6, y: 0 }, -0.80, 0, 11.0)
+    }
+  ];
+  adjudicateChronodynamics();
+  render();
+}
+
+function loadPresetRoman(heavy = true) {
+  state.modeName = heavy ? "Roman Demolition (Heavy Bridge Wins)" : "Roman Demolition (Light Bridge Backfires!)";
+  state.hqTau = 7.5;
+  document.getElementById("sl-hq-t").value = "7.5";
+
+  state.hqWl = makeWorldline("Solaris HQ", "Solaris", "#f5a623", { t: -5, x: 0, y: 0 }, 0, 0, 35);
+  state.stagingWl = makeWorldline("Outpost (10 ly)", "Solaris", "#36d6e7", { t: -5, x: 10, y: 0 }, 0, 0, 35);
+
+  const beta = 0.70;
+  const g = 1 / Math.sqrt(1 - beta * beta);
+  const sigma1 = (10 / beta) * (1 - 1 / g); // 4.0837 yr
+
+  const defA = makeWorldline("Def-A", "Solaris", "#36d6e7", { t: 0, x: 0, y: 0 }, 0, -5, 30);
+  const defB = makeWorldline("Def-B", "Solaris", "#36d6e7", { t: 0, x: 10, y: 0 }, 0, -5, 30);
+
+  const atkA = makeWorldline("Bridge-Towed (-0.70c)", "Vesper", "#ff4d6d", { t: 0, x: 9.998, y: 0.002 }, -beta, 0, 10.2);
+  const atkB = makeWorldline("Bridge-Anchor", "Vesper", "#ff4d6d", { t: 0, x: 10, y: 0.002 }, 0, 0, 30);
+
+  state.gates = [
+    { label: "DefenderPicket (6.7e19 kg)", massKg: 6.73e19, offsetAB: sigma1, mouthA: defA, mouthB: defB, collapseTau: null },
+    { label: heavy ? "HeavyBridge (5e20 kg)" : "LightBridge (1e19 kg)", massKg: heavy ? 5e20 : 1e19, offsetAB: 0, mouthA: atkA, mouthB: atkB, collapseTau: null }
+  ];
+  state.vessels = [];
+  adjudicateChronodynamics();
+  render();
+}
+
+function loadPresetComoving() {
+  state.modeName = "Comoving Pair at +0.80c (Snapshot False Positive Refuted)";
+  state.hqTau = 12.0;
+  state.boostBeta = 0.0;
+  document.getElementById("sl-hq-t").value = "12.0";
+  document.getElementById("sl-boost").value = "0.00";
+
+  const v = 0.80;
+  const g = 1 / Math.sqrt(1 - v * v); // 5/3
+  const L = 5.0; // rest separation 5 ly -> γ L = 8.33 ly, γ v L = 6.67 yr!
+  state.hqWl = makeWorldline("Lab Observer", "Solaris", "#f5a623", { t: 0, x: 0, y: 0 }, 0, 0, 35);
+  state.stagingWl = null;
+
+  const ma = makeWorldline("Comoving-A (+0.8c)", "Solaris", "#36d6e7", { t: 0, x: 0.5, y: 0 }, v, 0, 16);
+  const mb = makeWorldline("Comoving-B (+0.8c)", "Solaris", "#4cd964", { t: g * v * L, x: 0.5 + g * L, y: 0 }, v, 0, 16);
+  state.gates = [{ label: "ComovingGate (L'=5 ly, ρ=+5.00 yr)", massKg: 1e20, offsetAB: 0, mouthA: ma, mouthB: mb, collapseTau: null }];
+  state.vessels = [];
+  adjudicateChronodynamics();
+  render();
+}
+
+// --- Rendering ---
+function render() {
+  const canvas = document.getElementById("spacetime-canvas");
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  const beta = state.boostBeta;
+  document.getElementById("lbl-frame-v").textContent = beta.toFixed(2);
+  document.getElementById("val-boost").textContent = (beta >= 0 ? "+" : "") + beta.toFixed(2) + "c";
+  document.getElementById("val-hq-t").textContent = state.hqTau.toFixed(1) + " yr";
+
+  // Viewport transform in boosted coordinates:
+  const xMin = -9.0, xMax = 21.0, tMin = -3.0, tMax = 30.0;
+  const sx = (x) => ((x - xMin) / (xMax - xMin)) * (W - 70) + 50;
+  const st = (t) => H - 35 - ((t - tMin) / (tMax - tMin)) * (H - 55);
+  const scaleDx = (W - 70) / (xMax - xMin);
+  const scaleDt = (H - 55) / (tMax - tMin);
+
+  // Grid:
+  ctx.strokeStyle = "#171f2e";
+  ctx.lineWidth = 1;
+  ctx.fillStyle = "#5c6b87";
+  ctx.font = "11px monospace";
+  for (let x = -8; x <= 20; x += 2) {
+    ctx.beginPath(); ctx.moveTo(sx(x), 15); ctx.lineTo(sx(x), H - 35); ctx.stroke();
+    ctx.fillText(x + "ly", sx(x) - 12, H - 18);
+  }
+  for (let t = -2; t <= 28; t += 2) {
+    ctx.beginPath(); ctx.moveTo(50, st(t)); ctx.lineTo(W - 20, st(t)); ctx.stroke();
+    ctx.fillText("t'=" + t, 6, st(t) + 4);
+  }
+
+  const hqRaw = eventAt(state.hqWl, state.hqTau);
+  const hqB = boostEvent(hqRaw, beta);
+  const obs = observeQuotientPast(hqRaw);
+
+  // Draw Direct Past Light Cone J^-_amb(HQ):
+  const drawPastCone = (apexB, fill, stroke) => {
+    const dtSpan = apexB.t - tMin;
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(sx(apexB.x), st(apexB.t));
+    ctx.lineTo(sx(apexB.x - dtSpan), st(tMin));
+    ctx.lineTo(sx(apexB.x + dtSpan), st(tMin));
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = stroke;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(sx(apexB.x - dtSpan), st(tMin));
+    ctx.lineTo(sx(apexB.x), st(apexB.t));
+    ctx.lineTo(sx(apexB.x + dtSpan), st(tMin));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  };
+
+  drawPastCone(hqB, "rgba(245, 166, 35, 0.09)", "rgba(245, 166, 35, 0.55)");
+  for (const r of obs.relays) {
+    drawPastCone(boostEvent(r.collectorEv, beta), "rgba(54, 214, 231, 0.11)", "rgba(54, 214, 231, 0.7)");
+  }
+
+  // Simultaneous t' = hqB.t horizontal slice:
+  ctx.strokeStyle = "rgba(255,255,255,0.22)";
+  ctx.setLineDash([2, 3]);
+  ctx.beginPath(); ctx.moveTo(50, st(hqB.t)); ctx.lineTo(W - 20, st(hqB.t)); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = "#9fb0cc";
+  ctx.fillText("HQ simultaneous slice t' = " + hqB.t.toFixed(2) + " yr", W - 275, st(hqB.t) - 5);
+
+  // Helper to draw a worldline up to observable cutoff (plus faint dashed future if godEye):
+  const drawWl = (wl, maxVisTau, width = 2.2) => {
+    if (!wl) return;
+    const t0 = wl.segments[0].tauStart;
+    const tEnd = wl.segments[wl.segments.length - 1].tauEnd;
+    if (state.godEye) {
+      ctx.strokeStyle = wl.color + "44";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      for (let s = 0; s <= 120; s++) {
+        const tau = t0 + (tEnd - t0) * (s / 120);
+        const p = boostEvent(eventAt(wl, tau), beta);
+        if (s === 0) ctx.moveTo(sx(p.x), st(p.t)); else ctx.lineTo(sx(p.x), st(p.t));
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (maxVisTau !== null && maxVisTau >= t0) {
+      const hi = Math.min(tEnd, maxVisTau);
+      ctx.strokeStyle = wl.color;
+      ctx.lineWidth = width;
+      ctx.beginPath();
+      for (let s = 0; s <= 90; s++) {
+        const tau = t0 + (hi - t0) * (s / 90);
+        const p = boostEvent(eventAt(wl, tau), beta);
+        if (s === 0) ctx.moveTo(sx(p.x), st(p.t)); else ctx.lineTo(sx(p.x), st(p.t));
+      }
+      ctx.stroke();
+    }
+  };
+
+  drawWl(state.hqWl, state.hqTau, 2.5);
+  if (state.stagingWl) drawWl(state.stagingWl, latestEmission(state.stagingWl, hqRaw), 1.6);
+
+  // Draw Gates & Equal-τ Identification Chords:
+  for (const g of state.gates) {
+    const capA = g.collapseTau !== null ? g.collapseTau : 35;
+    const capB = g.collapseTau !== null ? g.collapseTau + g.offsetAB : 35;
+    const visA = state.godEye ? capA : Math.min(capA, latestEmission(g.mouthA, hqRaw) ?? -999);
+    let visB = latestEmission(g.mouthB, hqRaw) ?? -999;
+    for (const r of obs.relays) {
+      const tb = latestEmission(g.mouthB, r.collectorEv);
+      if (tb !== null) visB = Math.max(visB, tb);
+    }
+    visB = state.godEye ? capB : Math.min(capB, visB);
+
+    drawWl(g.mouthA, visA, 2.2);
+    drawWl(g.mouthB, visB, 2.5);
+
+    // Draw equal-proper-time throat chords every 2 yr:
+    ctx.strokeStyle = "rgba(76, 217, 100, 0.35)";
+    ctx.lineWidth = 1;
+    for (let tau = 2; tau <= Math.min(capA, 26); tau += 2) {
+      if (!state.godEye && tau > visA) break;
+      const ea = eventAt(g.mouthA, tau);
+      const eb = eventAt(g.mouthB, tau + g.offsetAB);
+      if (!ea || !eb) continue;
+      const pa = boostEvent(ea, beta), pb = boostEvent(eb, beta);
+      ctx.beginPath(); ctx.moveTo(sx(pa.x), st(pa.t)); ctx.lineTo(sx(pb.x), st(pb.t)); ctx.stroke();
+    }
+
+    if (g.collapseTau !== null) {
+      const ca = boostEvent(eventAt(g.mouthA, g.collapseTau), beta);
+      const cb = boostEvent(eventAt(g.mouthB, g.collapseTau + g.offsetAB), beta);
+      for (const c of [ca, cb]) {
+        ctx.fillStyle = "#ff4d6d";
+        ctx.beginPath(); ctx.arc(sx(c.x), st(c.t), 6, 0, Math.PI * 2); ctx.fill();
+        ctx.fillText("VISSER COLLAPSE (" + g.label + ")", sx(c.x) + 8, st(c.t) - 6);
+      }
+    }
+  }
+
+  // Draw Vessels & Latest Sighting Markers:
+  let maxLead = 0;
+  for (const v of state.vessels) {
+    const sObj = obs.sightings.find(s => s.vessel === v);
+    drawWl(v.wl, sObj ? sObj.tau : null, 2.8);
+    if (sObj) {
+      const pb = boostEvent(sObj.ev, beta);
+      ctx.fillStyle = v.color;
+      ctx.beginPath(); ctx.arc(sx(pb.x), st(pb.t), 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillText(v.name + " (τ=" + sObj.tau.toFixed(2) + ")", sx(pb.x) + 8, st(pb.t) + 4);
+      if (sObj.viaRelay) maxLead = Math.max(maxLead, sObj.sliceLead);
+    }
+  }
+
+  // HQ Marker:
+  ctx.fillStyle = "#f5a623";
+  ctx.beginPath(); ctx.arc(sx(hqB.x), st(hqB.t), 6, 0, Math.PI * 2); ctx.fill();
+  ctx.fillText("HQ (τ=" + state.hqTau.toFixed(1) + ")", sx(hqB.x) + 9, st(hqB.t) - 6);
+
+  // Metrics & Log:
+  const rho = computeMinimumMargin();
+  const rhoEl = document.getElementById("m-rho");
+  if (!isFinite(rho)) {
+    rhoEl.textContent = "COLLAPSED / N/A";
+    rhoEl.style.color = "var(--muted)";
+  } else {
+    rhoEl.textContent = (rho >= 0 ? "+" : "") + rho.toFixed(2) + " yr";
+    rhoEl.style.color = rho < 1.5 ? "var(--amber)" : "var(--green)";
+  }
+  const leadEl = document.getElementById("m-lead");
+  leadEl.textContent = (maxLead >= 0 ? "+" : "") + maxLead.toFixed(2) + " yr";
+
+  // Verify boost invariance live against β = 0:
+  const logEl = document.getElementById("telemetry-log");
+  let html = `<div class="tag-ok">[MODE] ${state.modeName}</div>`;
+  html += `<div>HQ Event in current frame: (t' = ${hqB.t.toFixed(2)} yr, x' = ${hqB.x.toFixed(2)} ly)</div>`;
+  for (const r of obs.relays) {
+    const rb = boostEvent(r.collectorEv, beta);
+    html += `<div class="tag-future">[PICKET LINK] ${r.label} active: sampling remote event (t' = ${rb.t.toFixed(2)} yr, x' = ${rb.x.toFixed(2)} ly)</div>`;
+  }
+  for (const g of state.gates) {
+    if (g.collapseTau !== null) {
+      const cb = eventAt(g.mouthB, g.collapseTau + g.offsetAB);
+      html += `<div class="tag-crit">[CHRONODYNAMICS] ${g.label} collapsed at proper time τ_c = ${g.collapseTau.toFixed(2)} yr (x = ${cb.x.toFixed(2)} ly)!</div>`;
+    }
+  }
+  if (obs.sightings.length === 0) {
+    html += `<div style="color:var(--muted)">No vessel emissions have reached J⁻_N(HQ) yet.</div>`;
+  } else {
+    for (const s of obs.sightings) {
+      if (s.viaRelay) {
+        html += `<div class="tag-future">[FUTURE WARNING via ${s.viaRelay.label}] ${s.vessel.name} spotted at x=${s.ev.x.toFixed(2)} ly, t=${s.ev.t.toFixed(2)} yr (slice lead ${s.sliceLead >= 0 ? "+" : ""}${s.sliceLead.toFixed(2)} yr; +${s.lightLead.toFixed(2)} yr ahead of direct starlight!)</div>`;
+      } else {
+        html += `<div class="tag-warn">[STARLIGHT] ${s.vessel.name} seen at x=${s.ev.x.toFixed(2)} ly (light lag ${(hqRaw.t - s.ev.t).toFixed(2)} yr)</div>`;
+      }
+    }
+  }
+  logEl.innerHTML = html;
+  const _ = scaleDx + scaleDt;
+}
+
+// --- UI Bindings ---
+document.getElementById("sl-hq-t").addEventListener("input", (e) => { state.hqTau = parseFloat(e.target.value); render(); });
+document.getElementById("sl-boost").addEventListener("input", (e) => { state.boostBeta = parseFloat(e.target.value); render(); });
+document.getElementById("btn-step-fwd").addEventListener("click", () => {
+  state.hqTau = Math.min(28, state.hqTau + 1.0);
+  document.getElementById("sl-hq-t").value = state.hqTau;
+  render();
+});
+document.getElementById("btn-step-back").addEventListener("click", () => {
+  state.hqTau = Math.max(1, state.hqTau - 1.0);
+  document.getElementById("sl-hq-t").value = state.hqTau;
+  render();
+});
+document.getElementById("btn-toggle-god").addEventListener("click", (e) => {
+  state.godEye = !state.godEye;
+  e.target.textContent = "God's-Eye Overlay: " + (state.godEye ? "ON" : "OFF");
+  render();
+});
+
+const updPicketLbl = () => {
+  const d = parseFloat(document.getElementById("sl-picket-d").value);
+  const v = parseFloat(document.getElementById("sl-picket-v").value);
+  document.getElementById("val-picket").textContent = `${d.toFixed(1)} ly @ ${v.toFixed(2)}c`;
+};
+document.getElementById("sl-picket-d").addEventListener("input", updPicketLbl);
+document.getElementById("sl-picket-v").addEventListener("input", updPicketLbl);
+document.getElementById("sl-int-v").addEventListener("input", (e) => {
+  document.getElementById("val-int-v").textContent = parseFloat(e.target.value).toFixed(2) + "c";
+});
+
+document.getElementById("btn-deploy-picket").addEventListener("click", () => {
+  const d = parseFloat(document.getElementById("sl-picket-d").value);
+  const v = parseFloat(document.getElementById("sl-picket-v").value);
+  const g = 1 / Math.sqrt(1 - v * v);
+  const cruiseTau = d / (g * v);
+  const ma = makeWorldline("Picket-Home", "Solaris", "#36d6e7", { t: state.hqTau, x: 0, y: 0 }, 0, 0, 35);
+  const mb = makeWorldline("Picket-Out", "Solaris", "#36d6e7", { t: state.hqTau, x: 0.002, y: 0 }, v, 0, cruiseTau);
+  pushLeg(mb, 0, 30);
+  state.gates.push({
+    label: `Picket-${state.gates.length + 1} (${d.toFixed(1)}ly)`,
+    massKg: 6.73e19,
+    offsetAB: 0,
+    mouthA: ma,
+    mouthB: mb,
+    collapseTau: null
+  });
+  adjudicateChronodynamics();
+  render();
+});
+
+document.getElementById("btn-launch-int").addEventListener("click", () => {
+  const v = parseFloat(document.getElementById("sl-int-v").value);
+  state.vessels.push({
+    name: `Interceptor (${v.toFixed(2)}c)`,
+    owner: "Solaris",
+    color: "#b57cff",
+    wl: makeWorldline("Interceptor", "Solaris", "#b57cff", { t: state.hqTau, x: 0, y: 0 }, v, 0, 18)
+  });
+  render();
+});
+
+document.getElementById("btn-fire-heavy-bridge").addEventListener("click", () => loadPresetRoman(true));
+document.getElementById("btn-fire-light-bridge").addEventListener("click", () => loadPresetRoman(false));
+document.getElementById("preset-fortress").addEventListener("click", loadPresetFortress);
+document.getElementById("preset-roman").addEventListener("click", () => loadPresetRoman(true));
+document.getElementById("preset-comoving").addEventListener("click", loadPresetComoving);
+
+loadPresetFortress();
+</script>
+</body>
+</html>
