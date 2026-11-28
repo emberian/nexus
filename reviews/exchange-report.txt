@@ -1,0 +1,51 @@
+# nexus-exchange report --relays 30, run on the build box 2026-11-28.
+# Part A: current binary (--exact), auction examples; its shell-mesh fair allocation was stopped unconverged at round 37.
+Terragen cohort: 30 relays, 435 trunks, outermost 585.56 ly; separation: matching oracle every round
+
+=== VCG on K4 with unit turns (X on two triangles, Y and Z on one each) ===
+welfare 3.2000; tolerances X 2.0000 Y 1.0000 Z 1.0000; payments X 1.2000 Y 0.4000 Z 0.4000; revenue 2.0000
+blocking coalition with the seller: Some(([0], 0.1999997918764973))
+
+=== VCG on the 5 nearest Terragen relays, shell ports, values 0.5..1.5 per year of tolerance ===
+welfare 1.67391; revenue 0.27014 (16.1% of welfare); 10 of 10 trunks hold tolerance
+outside the core: the seller with trunks [(1, 2), (0, 3), (0, 4), (3, 4)] gains 0.27361 (16.35% of welfare) by leaving
+round 35: objective -1256.043480278, 6356 trails, 4 added
+round 36: objective -1256.046689019, 6360 trails, 4 added
+round 37: objective -1256.049229337, 6363 trails, 3 added
+
+# Part B: constant-turn and uniform-standard sections, from the revision before the report was split into parallel sections
+# (commit b34e7c9 plus the relative-tolerance patch; same oracle and solver; the fair allocation on shells did not converge there either).
+=== constant 1,382 AU/c turn ===
+turn times 0.021853 .. 0.021853 yr; direction asymmetry discarded by symmetrizing: 0.000e0 relative
+uniform velocity standard (first order, exact over all closed trails): 2.083336780e-5 c = 6.245687 km/s
+  tight trail (4 trunks, slack 0.087412 yr): HIP 50492 > HIP 89774 > HIP 33878 > 11    Peg
+  1 matching-oracle calls, 0.8 s
+  galaxy::all_cycle_calibration independent_safe_beta: 2.083336778e-5 c = 6.245687 km/s (walk relaxation); witness Some([26, 23, 25, 27]) at 6.245687 km/s
+  exact loss at 6.242564 km/s (larger of the two directions): certified safe = true, violated trails = 0
+  exact loss at 6.248809 km/s (smaller of the two directions): certified safe = false, violated trails = 1
+allocations (velocity tolerance = time tolerance / chord):
+  uniform velocity standard: velocity tolerance km/s min 6.2457  q1 6.2457  median 6.2457  q3 6.2457  max 6.246  geometric mean 6.2457
+  proportional-fair (one turn each, closed form): velocity tolerance km/s min 6.0452  q1 11.4179  median 15.1611  q3 25.8182  max 1244.992  geometric mean 19.0663
+  geometric-mean gain over the uniform standard: 3.053x
+calendar fits (total re-timing in yr; trunks still needing any):
+  source-star rest frame, heliocentric calendar, no tolerance: total 10.653 yr, worst 0.2281 yr, 435 of 435 trunks
+  source-star rest frame, best single rest frame, no tolerance: total 8.803 yr, worst 0.1886 yr, 432 of 435 trunks
+  source-star rest frame, best calendar (one potential per relay), no tolerance: total 8.607 yr, worst 0.1830 yr, 417 of 435 trunks
+  source-star rest frame, best calendar with traded tolerance: total 3.130 yr, worst 0.1479 yr, 135 of 435 trunks
+    (3 rounds, 1.5 s; largest |calendar step| between two relays 0.0629 yr)
+  pair-mean frame, heliocentric calendar, no tolerance: total 7.575 yr, worst 0.1397 yr, 435 of 435 trunks
+  pair-mean frame, best single rest frame, no tolerance: total 5.735 yr, worst 0.1007 yr, 432 of 435 trunks
+  pair-mean frame, best calendar (one potential per relay), no tolerance: total 4.538 yr, worst 0.0848 yr, 414 of 435 trunks
+  pair-mean frame, best calendar with traded tolerance: total 0.623 yr, worst 0.0586 yr, 52 of 435 trunks
+    (5 rounds, 17.8 s; largest |calendar step| between two relays 0.0647 yr)
+
+=== 125-port golden-spiral shell, radius 0.09 ly ===
+turn times 0.051580 .. 0.179855 yr; direction asymmetry discarded by symmetrizing: 6.723e-4 relative
+uniform velocity standard (first order, exact over all closed trails): 5.694686243e-5 c = 17.072240 km/s
+  tight trail (4 trunks, slack 0.235506 yr): HIP 89774 > HIP 33878 > HIP 79692 > HIP 6581
+  1 matching-oracle calls, 0.9 s
+  galaxy::all_cycle_calibration independent_safe_beta: 5.694835825e-5 c = 17.072688 km/s (walk relaxation); witness Some([29, 25, 27, 28]) at 17.072688 km/s
+  exact loss at 17.063704 km/s (larger of the two directions): certified safe = true, violated trails = 0
+  exact loss at 17.080776 km/s (smaller of the two directions): certified safe = false, violated trails = 1
+allocations (velocity tolerance = time tolerance / chord):
+  uniform velocity standard: velocity tolerance km/s min 17.0722  q1 17.0722  median 17.0722  q3 17.0722  max 17.072  geometric mean 17.0722
