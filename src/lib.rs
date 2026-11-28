@@ -1,3 +1,4 @@
+pub mod galaxy;
 pub mod game;
 pub mod nexus_canon;
 pub mod spacetime;
