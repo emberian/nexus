@@ -203,6 +203,146 @@ pub fn analyze_radial_cycle(
     })
 }
 
+/// Boolean scattering at one event slot. Inputs carry prepared exterior facts
+/// or previously committed records. Other operands name incoming signal slots.
+#[derive(Clone, Copy, Debug)]
+pub enum LocalRule {
+    Input(bool),
+    Copy(usize),
+    Not(usize),
+    And(usize, usize),
+    Or(usize, usize),
+    Xor(usize, usize),
+}
+
+impl LocalRule {
+    fn operands(self) -> [Option<usize>; 2] {
+        match self {
+            Self::Input(_) => [None, None],
+            Self::Copy(a) | Self::Not(a) => [Some(a), None],
+            Self::And(a, b) | Self::Or(a, b) | Self::Xor(a, b) => [Some(a), Some(b)],
+        }
+    }
+
+    fn evaluate(self, read: impl Fn(usize) -> bool) -> bool {
+        match self {
+            Self::Input(value) => value,
+            Self::Copy(a) => read(a),
+            Self::Not(a) => !read(a),
+            Self::And(a, b) => read(a) && read(b),
+            Self::Or(a, b) => read(a) || read(b),
+            Self::Xor(a, b) => read(a) ^ read(b),
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct TacticalEncounter {
+    pub slots: Vec<LocalRule>,
+    /// Readers of cut[j] see bit j of the assumed input word. At the far side
+    /// of that cut, the slot's scattering rule computes bit j of the return.
+    pub cut: Vec<usize>,
+}
+
+#[derive(Debug)]
+pub struct CompiledEncounter {
+    pub returns: Vec<usize>,
+    program: Vec<(usize, LocalRule)>,
+    cut_bits: Vec<Option<usize>>,
+}
+
+impl TacticalEncounter {
+    /// Open the selected feedback wires, check that every remaining dependency
+    /// is acyclic, and compose the local scattering maps for each input word.
+    pub fn compile(&self) -> Result<CompiledEncounter, &'static str> {
+        let n = self.slots.len();
+        let mut cut_bits = vec![None; n];
+        for (bit, &slot) in self.cut.iter().enumerate() {
+            let assigned = cut_bits
+                .get_mut(slot)
+                .ok_or("cut references unknown slot")?;
+            if assigned.replace(bit).is_some() {
+                return Err("feedback slot cut twice");
+            }
+        }
+        let mut consumers = vec![Vec::new(); n];
+        let mut pending = vec![0; n];
+        for (i, rule) in self.slots.iter().enumerate() {
+            for source in rule.operands().into_iter().flatten() {
+                if source >= n {
+                    return Err("scattering rule reads unknown slot");
+                }
+                if cut_bits[source].is_none() {
+                    pending[i] += 1;
+                    consumers[source].push(i);
+                }
+            }
+        }
+        let mut ready: Vec<_> = (0..n).filter(|&i| pending[i] == 0).collect();
+        let mut program = Vec::with_capacity(n);
+        while let Some(i) = ready.pop() {
+            program.push((i, self.slots[i]));
+            for &j in &consumers[i] {
+                pending[j] -= 1;
+                if pending[j] == 0 {
+                    ready.push(j);
+                }
+            }
+        }
+        if program.len() != n {
+            return Err("encounter has an uncut feedback loop");
+        }
+
+        if self.cut.len() >= usize::BITS as usize {
+            return Err("cut word exceeds addressable memory");
+        }
+        let words = 1usize << self.cut.len();
+        let mut compiled = CompiledEncounter {
+            returns: Vec::new(),
+            program,
+            cut_bits,
+        };
+        compiled
+            .returns
+            .try_reserve_exact(words)
+            .map_err(|_| "return table exceeds available memory")?;
+        let mut scattered = vec![false; n];
+        for word in 0..words {
+            compiled.scatter(word, &mut scattered);
+            let returned = self.cut.iter().enumerate().fold(0, |bits, (j, &slot)| {
+                bits | ((scattered[slot] as usize) << j)
+            });
+            compiled.returns.push(returned);
+        }
+        Ok(compiled)
+    }
+}
+
+impl CompiledEncounter {
+    fn scatter(&self, word: usize, scattered: &mut [bool]) {
+        for &(slot, rule) in &self.program {
+            scattered[slot] = rule.evaluate(|source| match self.cut_bits[source] {
+                Some(j) => word & (1 << j) != 0,
+                None => scattered[source],
+            });
+        }
+    }
+
+    /// Replay the local decisions for an assumed or selected input word.
+    pub fn transcript(&self, word: usize) -> Option<Vec<bool>> {
+        if word >= self.returns.len() {
+            return None;
+        }
+        let mut scattered = vec![false; self.cut_bits.len()];
+        self.scatter(word, &mut scattered);
+        Some(scattered)
+    }
+
+    pub fn output(&self, word: usize, slot: usize) -> Option<bool> {
+        self.transcript(word)?.get(slot).copied()
+    }
+}
+
 fn check_return_map(returns: &[usize]) -> Result<(), &'static str> {
     if returns.is_empty() || returns.iter().any(|&x| x >= returns.len()) {
         Err("each cut assignment must return another assignment of the same register")
@@ -766,7 +906,7 @@ mod chronodynamics_tests {
     }
 
     #[test]
-    fn novel_histories_must_extend_all_committed_feedback_slots() {
+    fn novikov_histories_must_extend_all_committed_feedback_slots() {
         assert_eq!(solve_novikov(&[1, 1], None).unwrap(), vec![1]);
         assert_eq!(solve_novikov(&[0, 1], None).unwrap(), vec![0, 1]);
         assert_eq!(solve_novikov(&[0, 1], Some(1)).unwrap(), vec![1]);
@@ -777,6 +917,53 @@ mod chronodynamics_tests {
             vec![3]
         );
         assert!(solve_novikov(&[2, 1], None).is_err());
+    }
+
+    #[test]
+    fn coupled_reports_scatter_into_launch_and_diversion_decisions() {
+        use LocalRule::*;
+        // Two pickets report a diversion and a launch across feedback wires.
+        // The local controller can divert only if a fleet is available.
+        let graph = TacticalEncounter {
+            slots: vec![Copy(3), Copy(2), And(0, 4), Copy(1), Input(true)],
+            cut: vec![0, 1],
+        };
+        let compiled = graph.compile().unwrap();
+        assert_eq!(compiled.returns, vec![0, 2, 1, 3]);
+        assert_eq!(solve_novikov(&compiled.returns, None).unwrap(), vec![0, 3]);
+        assert_eq!(
+            compiled.transcript(1).unwrap(),
+            vec![false, true, true, false, true]
+        );
+        assert_eq!(compiled.output(3, 2), Some(true));
+        assert_eq!(compiled.output(0, 3), Some(false));
+        assert_eq!(compiled.output(4, 3), None);
+        let mut no_fleet = graph;
+        no_fleet.slots[4] = Input(false);
+        assert_eq!(
+            solve_novikov(&no_fleet.compile().unwrap().returns, None).unwrap(),
+            vec![0]
+        );
+    }
+
+    #[test]
+    fn encounter_validates_the_cut_and_acyclic_remainder() {
+        use LocalRule::*;
+        let slots = vec![Not(0), Copy(2), Copy(1)];
+        let encounter = |cut| TacticalEncounter {
+            slots: slots.clone(),
+            cut,
+        };
+        assert!(encounter(vec![0]).compile().is_err());
+        assert!(encounter(vec![0, 1, 1]).compile().is_err());
+        assert!(encounter(vec![0, 3]).compile().is_err());
+        assert!(encounter(vec![0, 2]).compile().is_ok());
+        assert!(TacticalEncounter {
+            slots: vec![And(0, 2)],
+            cut: vec![0]
+        }
+        .compile()
+        .is_err());
     }
 
     #[test]
