@@ -19,7 +19,7 @@ cohort B: 126 stars, outermost 5729.10 ly, fastest 388.59 km/s, hop 0.021852885 
     and at 0.60144493 km/s potentials diverge: True (7 sweeps)
     shared-forge lower bound valid for every length (turn-pairing relaxation): 0.69084966 km/s
     shared-forge best failing circuit found by 120 random-restart local searches: 9 links [120, 121, 122, 123, 124, 125, 118, 114, 113], fails at 0.69997340 km/s (first order 0.69997340)
-    circuit reported by the Rust engine [125, 124, 123, 122, 121, 120, 113, 114, 118]: fails at 0.69997340 km/s (first order 0.69997340)
+    circuit reported by the Rust engine [125, 124, 123, 122, 121, 120, 113, 114, 115, 116, 118]: fails at 0.69604014 km/s (first order 0.69604014)
   [0.09 ly shells]
     shared-forge triangle limit (first order): 1.197489 km/s on (121, 124, 125)
     independent per-trunk: best 4-link circuit (117, 125, 122, 123) fails at 0.78862905 km/s (best triangle, first order: 0.915893 km/s)

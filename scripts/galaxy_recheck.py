@@ -406,7 +406,9 @@ def calibration(X, V, P, T, label, reported):
             S[min(h, b)] = S.get(min(h, b), 0) + D[h, b]
         return turns / sum(np.linalg.norm(v) for v in S.values())
 
-    # randomized local search over simple cycles (insert / delete / replace / reverse / swap)
+    # randomized local search over simple cycles (insert / delete / replace / reverse / swap).
+    # It is a heuristic: on the constant router it stops at a nine-link circuit, while the
+    # engine's pair-insertion move reaches an eleven-link circuit that fails earlier.
     rng = np.random.default_rng(20261128)
     pool = [int(x) for x in np.argsort(-np.linalg.norm(X, axis=1))[:45]]
     best_cyc, best_val = None, np.inf
@@ -577,7 +579,7 @@ def main():
     shell_prefix(P, V, T, "source", "source-star rest")
     shell_prefix(P, V, T, "pair", "pair-mean velocity")
     print("== calibration tolerance about the heliocentric epoch-0 leaf ==")
-    calibration(X, V, None, None, "1,382 AU/c router", [125, 124, 123, 122, 121, 120, 113, 114, 118])
+    calibration(X, V, None, None, "1,382 AU/c router", [125, 124, 123, 122, 121, 120, 113, 114, 115, 116, 118])
     calibration(X, V, P, T, "0.09 ly shells", [121, 118, 112, 109, 120, 123, 124, 125, 122])
     print("== deployment to the moving ports at T = 8,332 yr ==")
     schedule(names, hips, X, V)

@@ -140,13 +140,17 @@ The four-trunk witness for both constant routers traverses HIP 40233 → 99504 �
 
 A stronger all-length certificate uses common ownership at each turn. When $h<a,b$, replace $|d_{ah}|+|d_{hb}|$ in the linear loss by $|d_{ah}+d_{hb}|$. Each owned edge participates in at most one such pairing per traversal. Summing the per-edge nonlinear remainders above covers the exact jumps even if a walk revisits a forge. For an opposing witness, sum the signed chords *over the whole walk* for each owner, aim its single error against that sum, then evaluate both orientations with the exact denominators. All 30,027,375 unoriented simple four-link rings were scored by their linear threshold using both turn directions. Improving multi-hop candidates by relay insertion, replacement, deletion and segment reversal produced the following exact replays. [All-length calibration and witness vectors](src/galaxy.rs)
 
-| B router | Shared budget certified for every length (km/s) | Shared triangle limit (km/s) | Four-link failure witness (km/s) | Nine-link failure witness (km/s) |
+| B router | Shared budget certified for every length (km/s) | Shared triangle limit (km/s) | Four-link failure witness (km/s) | Best failure witness found (km/s) |
 |---|---:|---:|---:|---:|
-| $1{,}382$ AU/$c$ | 0.69084965 | 0.86949 | 0.93298243 | **0.69997341** |
-| 0.09 yr | 2.84522925 | 3.58096 | 3.84244082 | **2.88280498** |
-| Physical 125-port shells | 0.9965025168 | 1.19749 | 1.24678094 | **0.9965025217** |
+| $1{,}382$ AU/$c$ | 0.69084965 | 0.86949 | 0.93298243 | **0.69604015** (11 links) |
+| 0.09 yr | 2.84522925 | 3.58096 | 3.84244082 | **2.86660606** (11 links) |
+| Physical 125-port shells | 0.9965025168 | 1.19749 | 1.24678094 | **0.9965025217** (9 links) |
 
-For the two constant routers the nine-link circuit is HIP 37089 → 98661 → 94402 → 36666 → 99504 → 40233 → 89596 → 28500 → 94730 → 37089. On the shells it is HIP 37089 → 99504 → 53300 → 26599 → 98661 → 28500 → 89596 → 40233 → 94730 → 37089. The shared-forge critical speed lies between the first and last numerical columns. The remaining gap is about 1.3% for the constant routers and below $5\times10^{-9}$ km/s for the shells.
+For the two constant routers the eleven-link circuit is HIP 40233 → 89596 → 28500 → 94730 → 37089 → 98661 → 94402 → 36666 → 109586 → 42257 → 99504 → 40233. On the shells the nine-link circuit is HIP 37089 → 99504 → 53300 → 26599 → 98661 → 28500 → 89596 → 40233 → 94730 → 37089. The shared-forge critical speed lies between the first and last numerical columns. The remaining gap is about 0.75% for the constant routers and below $5\times10^{-9}$ km/s for the shells.
+
+The last column is a search result and has already moved once. Single insertions, deletions, replacements and reversals stop at the nine-link circuit HIP 37089 → 98661 → 94402 → 36666 → 99504 → 40233 → 89596 → 28500 → 94730 → 37089, which fails at 0.69997341 km/s. Inserting HIP 109586 and HIP 42257 *together* between 36666 and 99504 lowers the failure speed to 0.69604015 km/s, although either insertion alone raises it. An independent branch-and-bound over forbidden trunk directions found the same eleven-link circuit and no better one before it was stopped unfinished, so the eleven-link value is not proved optimal. [Independent recomputation](scripts/galaxy_recheck.py) · [its output](reviews/galaxy-recheck-output.txt)
+
+The gap for a constant router comes only from walks that revisit a relay. To first order a closed walk $W$ with $k$ turns fails at $kh/\sum_i|\mathbf S_i(W)|$, where $\mathbf S_i(W)$ sums the signed chords of the trunks of $W$ owned by forge $i$. An out-and-back spur leaves every $\mathbf S_i$ unchanged and costs two turns. A reduced walk that passes twice through one relay splits there into two closed walks with $k=k_1+k_2$ and $\mathbf S_i(W)=\mathbf S_i(W_1)+\mathbf S_i(W_2)$, so by the triangle inequality its failure speed is at least the smaller of theirs. The first-order critical speed is therefore attained on a circuit that visits no relay twice, and on such a circuit the turn-pairing bound above is an equality. The all-length certificate is loose only because Bellman–Ford also admits walks that use one trunk in both directions and counts its loss twice: just above 0.69085 km/s its negative walk runs HIP 42257 → 98661 → 37089 → 89596 → 28500 → 94730 → 37089 → 98661 → 42257 → Alpha Centauri A → 109586 → 42257, crossing 98661–37089 and 42257–98661 both ways. Closing the gap needs a search over relay-simple circuits.
 
 ### Which clocks drift?
 

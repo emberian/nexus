@@ -1,0 +1,18 @@
+# Stopped unfinished at wind-down (about 8 minutes, 3,400 nodes); no bound proved by this run.
+start [125, 124, 123, 122, 121, 120, 113, 114, 118] 0.6999734026 km/s
+better simple cycle: [113, 114, 120, 125, 124, 123, 122, 121, 118, 116, 115] 0.6971156773
+better simple cycle: [120, 125, 124, 123, 122, 121, 118, 116, 115, 114, 113] 0.6971156689
+nodes 200 closed 78 open 43 maxdepth 120 t 22s
+nodes 400 closed 196 open 7 maxdepth 120 t 39s
+nodes 600 closed 296 open 7 maxdepth 120 t 57s
+nodes 1200 closed 581 open 37 maxdepth 122 t 104s
+nodes 1400 closed 696 open 7 maxdepth 122 t 121s
+nodes 1600 closed 784 open 31 maxdepth 122 t 136s
+nodes 2000 closed 983 open 33 maxdepth 122 t 193s
+nodes 2200 closed 1041 open 117 maxdepth 122 t 226s
+nodes 2400 closed 1173 open 53 maxdepth 123 t 266s
+nodes 2600 closed 1271 open 57 maxdepth 123 t 306s
+nodes 2800 closed 1363 open 73 maxdepth 124 t 350s
+nodes 3000 closed 1496 open 7 maxdepth 124 t 393s
+nodes 3200 closed 1553 open 93 maxdepth 125 t 435s
+nodes 3400 closed 1686 open 27 maxdepth 125 t 479s
