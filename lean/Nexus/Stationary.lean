@@ -8,6 +8,20 @@ namespace Nexus
 open scoped NNReal
 variable {M X : Type*} [MetricSpace X]
 
+/-- Along each nonconstant future causal segment the calibrated time increases,
+even when the segment is lightlike. -/
+theorem foliation_time_strict {k : ℝ≥0} {Ψ : X → ℝ} (hk : k < 1) (hΨ : LipschitzWith k Ψ)
+    {p q : ℝ × X} (hne : p ≠ q) (h : dist p.2 q.2 ≤ q.1 - p.1) :
+    p.1 - Ψ p.2 < q.1 - Ψ q.2 := by
+  by_cases he : p.2 = q.2
+  · rw [he, dist_self] at h
+    have ht : p.1 ≠ q.1 := fun ht => hne (Prod.ext ht he)
+    rw [he]
+    linarith [lt_of_le_of_ne (by linarith : p.1 ≤ q.1) ht]
+  · have hl := (hΨ.dist_le_mul p.2 q.2).trans_lt (mul_lt_of_lt_one_left (dist_pos.mpr he) hk)
+    rw [Real.dist_eq, abs_sub_comm] at hl
+    linarith [le_abs_self (Ψ q.2 - Ψ p.2)]
+
 /-- The entry mouth indexes the oriented throat. Its mate indexes the inverse. -/
 structure StationaryNetwork (M X : Type*) [MetricSpace X] where
   site : M → X
