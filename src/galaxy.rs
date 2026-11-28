@@ -1659,6 +1659,44 @@ pub fn all_cycle_calibration(
     })
 }
 
+/// The routed-mesh geometry behind `all_cycle_calibration`, for consumers that
+/// price or allocate the same slack (the tolerance exchange).
+#[derive(Clone, Debug)]
+pub struct MeshTables {
+    pub n: usize,
+    /// Effective chord norm per ordered relay pair, index `h * n + b`, in ly.
+    pub length: Vec<f64>,
+    /// Proper transfer time at relay `h` from the port facing `a` to the port
+    /// facing `b`, index `(a * n + h) * n + b`, in yr. Infinite off the domain.
+    pub turn: Vec<f64>,
+    /// Worst-case clock loss per ordered pair for one independent velocity
+    /// error of the given norm on that trunk, in yr (`None` when no error was asked for).
+    pub independent_loss: Option<Vec<f64>>,
+}
+
+/// `velocity_error` is in units of c.
+pub fn mesh_tables(
+    stars: &[Star],
+    router: CalibrationRouter,
+    velocity_error: Option<f64>,
+) -> Result<MeshTables, String> {
+    let g = CalibrationGraph::new(stars, router)?;
+    let n = stars.len();
+    let independent_loss = match velocity_error {
+        Some(e) if e.is_finite() && (0. ..1.).contains(&e) => {
+            Some((0..n * n).map(|i| g.support(i, e)).collect())
+        }
+        Some(_) => return Err("velocity error must lie in [0, 1)".into()),
+        None => None,
+    };
+    Ok(MeshTables {
+        n,
+        length: g.length,
+        turn: g.turn,
+        independent_loss,
+    })
+}
+
 #[derive(Clone, Debug)]
 pub struct SecularMargin {
     pub epoch_yr: f64,
