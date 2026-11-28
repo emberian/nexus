@@ -4,7 +4,7 @@ public import Mathlib.Topology.MetricSpace.Lipschitz
 public import Mathlib.Topology.Order.IntermediateValue
 public import Mathlib.Tactic.Linarith
 
-public section
+@[expose] public section
 namespace Nexus
 open scoped NNReal
 
