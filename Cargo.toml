@@ -1,0 +1,8 @@
+[package]
+name = "nexus"
+version = "0.1.0"
+edition = "2021"
+description = "Chronology verification, Nexus foliation synthesis, and relativistic wormhole strategy engine"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
