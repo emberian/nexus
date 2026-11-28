@@ -1,3 +1,4 @@
+pub mod exact;
 pub mod game;
 pub mod nexus_canon;
 pub mod spacetime;
