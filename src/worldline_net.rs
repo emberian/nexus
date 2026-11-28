@@ -13,7 +13,7 @@ pub struct WorldlineSegment {
     pub(crate) tau_start: f64,
     pub(crate) tau_end: f64,
     /// Initial event and tangent, also used for the scalar trajectory.
-    ray: InertialRay,
+    pub(crate) ray: InertialRay,
     kind: WorldlineSegmentKind,
     // Exact joins can fall between f64s. Keep the enclosure obtained from
     // the preceding segment, including in copies truncated by a caller.
@@ -29,6 +29,20 @@ impl WorldlineSegment {
     }
     pub fn kind(&self) -> WorldlineSegmentKind {
         self.kind
+    }
+
+    pub(crate) fn retarget_inertial(
+        &mut self,
+        p0: Event4,
+        vel: Vec3,
+        tau_start: f64,
+        tau_end: f64,
+    ) {
+        self.tau_start = tau_start;
+        self.tau_end = tau_end;
+        self.ray = InertialRay::new(p0, vel);
+        self.kind = WorldlineSegmentKind::Inertial;
+        self.start_enclosure = IntervalEvent::from_event(p0);
     }
 
     fn event(&self, tau: f64) -> Event4 {
