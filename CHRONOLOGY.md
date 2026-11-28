@@ -154,7 +154,7 @@ $$W(C) := \sum_{i=1}^k \Big( \Delta t(u_i \to v_i) + \|\mathbf{x}_{u_{i+1}} - \m
 ### 1. Source Record
 
 **Read in full in this session:**
-- **Physics papers** (archived in `~/paperbin/` as `.pdf` + `.txt`):
+- **Physics papers:**
   1. Adam Getchell, *"Wormhole Engineering in Orion's Arm: An Overview"*, UC Davis, v1 2005-09-09, v2 2006-01-14 (`Wormhole_Engineering_Overview.pdf`, 16 pp.).
   2. Matt Visser, *"From wormhole to time machine: Comments on Hawking's Chronology Protection Conjecture"*, Phys. Rev. D 47, 554–565 (1993), `arXiv:hep-th/9202090v2` (37 pp.).
   3. Matt Visser, *"Traversable wormholes: the Roman ring"*, Phys. Rev. D 55, 5212–5214 (1997), `arXiv:gr-qc/9702043v1` (4 pp.).
