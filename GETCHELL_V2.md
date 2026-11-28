@@ -115,7 +115,38 @@ At the first physical failures the four-link source and pair circuits return 0.0
 
 **Frame tolerance.** Suppose each forge has one unknown velocity error $\boldsymbol\delta_i$ in the heliocentric frame, shared by all its outgoing commissions, with $|\boldsymbol\delta_i|\le\epsilon$. For a triple $i<j<k$, set $\mathbf D_{ij}=a_jd_{ij}$. Its leading error is $\boldsymbol\delta_i\cdot(\mathbf D_{ij}-\mathbf D_{ik})+\boldsymbol\delta_j\cdot\mathbf D_{jk}$. The sharp linear maximum is $\epsilon(|\mathbf D_{ij}-\mathbf D_{ik}|+|\mathbf D_{jk}|)$. Each exact denominator contributes a nonlinear remainder bounded by $|\mathbf D_{ij}|\epsilon^2 v_{\max}/(1-\epsilon v_{\max})$. Bound every triangle this way, then aim the two errors along the worst linear directions and evaluate their exact jumps to obtain an opposing failure witness.
 
-For all 325,500 triangles in B, at $h=1,382\,{\rm AU}/c$, the limiting $\epsilon$ is bracketed by $2.9003152711$ and $2.9003152847$ in units of $10^{-6}c$, or **0.86949 km/s**. Use a strictly smaller allowance to retain positive margin. At $h=0.09$ yr the bracket is $[1.1944801234,1.1944801465]\times10^{-5}c$ (**3.58096 km/s**). Sample A admits approximately 16.1182 and 66.3819 km/s at the corresponding transfer times. These are worst-case *triangle* limits for bounded errors shared by source forge. For the physical 125-port shells, use each triangle’s three actual null hops and include their directional terms in its nominal margin. The corresponding threshold lies in $[3.99439430,3.99439434]\times10^{-6}c$, or **1.19749 km/s**. Thus even on the same stars the attainable precision budget depends on the port layout. Certifying longer circuits or assigning independent errors to the individual links requires a separate bound.
+For all 325,500 triangles in B, at $h=1,382\,{\rm AU}/c$, the limiting $\epsilon$ is bracketed by $2.9003152711$ and $2.9003152847$ in units of $10^{-6}c$, or **0.86949 km/s**. Use a strictly smaller allowance to retain positive margin. At $h=0.09$ yr the bracket is $[1.1944801234,1.1944801465]\times10^{-5}c$ (**3.58096 km/s**). Sample A admits approximately 16.1182 and 66.3819 km/s at the corresponding transfer times. These are worst-case *triangle* limits for bounded errors shared by source forge. For the physical 125-port shells, use each triangle’s three actual null hops and include their directional terms in its nominal margin. The corresponding threshold lies in $[3.99439430,3.99439434]\times10^{-6}c$, or **1.19749 km/s**.
+
+**All reduced circuits in B.** Keep the epoch-zero heliocentric commissioning and the same port slots. A graph state records the leg just traversed, $(a,h)$. Its successors are $(h,b)$ with $b\ne a,h$. This excludes immediate throat inverses and retains the incoming port needed to price a physical turn. Write $H_C$ for the sum of nominal turn times around a walk. Bellman–Ford tests all lengths at once. At a safe trial error its arrival-state potentials certify nonnegative reduced costs on every turn. A negative cycle supplies a candidate for replay with actual forge settings.
+
+For a trunk $i<j$, let $d$ be $+\mathbf D_{ij}$ in the forward direction and $-\mathbf D_{ij}$ in reverse. Both traversals use the same $\delta$ and the same destination velocity $\mathbf u_j$ in the commissioning denominator. The maximum loss $q$ on one directed use obeys
+
+$$
+\min_{|\delta|\le\epsilon}\frac{\delta\cdot d}{1-\delta\cdot\mathbf u_j}=-q,
+\qquad q=\epsilon\,|d-q\mathbf u_j|.
+$$
+
+Indeed, a lower bound $-q$ requires $q+\delta\cdot(d-q\mathbf u_j)\ge0$ throughout the ball. At equality the adversary points opposite $d-q\mathbf u_j$. Bisection with turn cost $h_{ahb}-q_{hb}$ bounds every reciprocal assignment. Opposite uses of a repeated trunk cancel in the actual clock sum and could demand incompatible directed extrema. In B each limiting witness uses four **distinct undirected trunks**, so all four extremizers can be set simultaneously. This closes the exact independent-trunk threshold to the numerical brackets below.
+
+For a shared forge, the linear loss is at most $\epsilon\sum_C |d_e|$. The all-length perimeter ratio $\rho=\min_C H_C/\sum_C |d_e|$ follows from the same search with turn cost $h_{ahb}-\epsilon|d_{hb}|$. The exact denominator gives a sufficient budget $\rho/(1+\rho v_{\max})$, with $\rho$ and $v_{\max}$ in units of $c$ before conversion. The table gives speeds in km/s. Safe endpoints are rounded down and failure endpoints up. Positive return margins hold strictly below a safe endpoint. [Linear calibration inequality](https://github.com/emberian/nexus/blob/ce7cc0ec8b691936110850e5d9d4d44465d60cb6/lean/Nexus/Galaxy.lean#L79)
+
+| B router | Linear perimeter ratio $\rho$ | Perimeter budget, exact jumps | Independent-trunk all-length threshold |
+|---|---:|---:|---:|
+| $1{,}382$ AU/$c$ | 0.6014448690 | 0.6014448674 | [0.6014448690, 0.6014448691] |
+| 0.09 yr | 2.4770202020 | 2.4770201754 | [2.4770202019, 2.4770202020] |
+| Physical 125-port shells | 0.7886290541 | 0.7886290514 | [0.7886290541, 0.7886290542] |
+
+The four-trunk witness for both constant routers traverses HIP 40233 → 99504 → 37089 → 98661 and closes to 40233. The shell witness runs HIP 28500 → 88876 → 40233 → 94730 and closes to 28500.
+
+A stronger all-length certificate uses common ownership at each turn. When $h<a,b$, replace $|d_{ah}|+|d_{hb}|$ in the linear loss by $|d_{ah}+d_{hb}|$. Each owned edge participates in at most one such pairing per traversal. Summing the per-edge nonlinear remainders above covers the exact jumps even if a walk revisits a forge. For an opposing witness, sum the signed chords *over the whole walk* for each owner, aim its single error against that sum, then evaluate both orientations with the exact denominators. All 30,027,375 unoriented simple four-link rings were scored by their linear threshold using both turn directions. Improving multi-hop candidates by relay insertion, replacement, deletion and segment reversal produced the following exact replays. [All-length calibration and witness vectors](src/galaxy.rs)
+
+| B router | Shared budget certified for every length (km/s) | Shared triangle limit (km/s) | Four-link failure witness (km/s) | Nine-link failure witness (km/s) |
+|---|---:|---:|---:|---:|
+| $1{,}382$ AU/$c$ | 0.69084965 | 0.86949 | 0.93298243 | **0.69997341** |
+| 0.09 yr | 2.84522925 | 3.58096 | 3.84244082 | **2.88280498** |
+| Physical 125-port shells | 0.9965025168 | 1.19749 | 1.24678094 | **0.9965025217** |
+
+For the two constant routers the nine-link circuit is HIP 37089 → 98661 → 94402 → 36666 → 99504 → 40233 → 89596 → 28500 → 94730 → 37089. On the shells it is HIP 37089 → 99504 → 53300 → 26599 → 98661 → 28500 → 89596 → 40233 → 94730 → 37089. The shared-forge critical speed lies between the first and last numerical columns. The remaining gap is about 1.3% for the constant routers and below $5\times10^{-9}$ km/s for the shells.
 
 ### Which clocks drift?
 
@@ -166,6 +197,27 @@ $$ \beta_{\min}=\min_{|F|<sT}\frac{\max(|F-A|,|F-B|)}{T-|F|/s},
 
 When $\beta_{\min}<s$, moving towards the more distant port improves any off-bisector solution until the two arms are equal. On the bisector, projecting $F$ onto the line from the chord midpoint towards the projected origin reduces both arm length and seed travel. This leaves a one-dimensional minimization. To recover the full launch window, intersect the seed ball of radius $st$ with the two port-centred balls of radius $\beta_{\max}(T-t)$. The feasible times form an interval by convexity.
 
+To measure deployment slack, count each feasible forge location for the full time it remains available for launch. On the chord use distance $x$ in ly. At time $t$ its available width is $\min(D,\max(0,2\beta(T-t)-D))$, where $\beta=\beta_{\max}$. Put $X=2\beta T-D$. Integrating that width gives the chord area in ly·yr,
+
+$$
+A_{xt}=\begin{cases}
+0 & X\le0,\\
+X^2/(4\beta) & 0<X\le D,\\
+DT-3D^2/(4\beta) & X>D .
+\end{cases}
+$$
+
+In three spatial dimensions the slice is a lens of radius $R=\beta(T-t)$ about each port. For $X>0$, substitute $u=2R-D$ in its time integral to get
+
+$$
+V_{Ft}=\frac{\pi}{24\beta}\int_0^X (2u+3D)u^2\,du
+=\frac{\pi}{48\beta}(2\beta T-D)^3(2\beta T+D)\quad {\rm ly}^3{\cdot}{\rm yr}.
+$$
+
+The volume vanishes for $X\le0$. Coincident ports give zero chord area and the shrinking-ball volume $\pi\beta^3T^4/3$.
+
+For a seed from Vega, place the chord midpoint at axial coordinate $z=0$. The delivery lens cuts each perpendicular plane in a disk of squared radius $R^2-(|z|+D/2)^2$. If Vega has axial coordinate $p$ and distance $q$ from the chord line, the seed ball cuts the same plane in a disk of squared radius $(st)^2-(z-p)^2$, with centres separated by $q$. A negative squared radius gives an empty slice. Integrate their circle-intersection area over $z$ and the feasible launch interval, splitting at tangencies and at the lens midplane. A Cartesian midpoint grid independently integrates the allowed time at each location. Across all 7,875 trunks, doubling Gauss–Legendre order from 32 to 64 changed the seeded volumes by at most $5.2\times10^{-12}$ relative. [Per-trunk volume calculations](src/nexus_canon.rs)
+
 On a 10,000 ly chord, one mouth travelling the whole way at $0.74c$ takes 13,514 yr. Two mouths from a prepositioned midpoint need 6,757 yr. For sample B the longest docking chord is **11,302.14 ly**, from HIP 28500 to HIP 89596. Every chord fits the $2\beta_{\max}T=12,331.36$ ly reach of a prepositioned forge. Even with all seeds beginning at Vega, all **7,875 links** can open together at year 8,332. All could also be launched from Vega itself with equal-path detours. On 67 links the seed cannot reach any point *on the chord* in time to launch both mouths from there. Their off-chord solutions show why including the seed trip changes the geometry of the permitted forge zone.
 
 | Quantity over the 7,875 trunks | Minimum | Maximum |
@@ -178,15 +230,25 @@ On a 10,000 ly chord, one mouth travelling the whole way at $0.74c$ takes 13,514
 | Earliest feasible launch (yr, any forge) | 0 | 0 |
 | Latest feasible launch (yr, any forge) | 695.41886 | 8,328.41191 |
 | Admissible chord fraction width at year zero, prepositioned | 0.091064 | 1.000000 |
+| Prepositioned chord × launch-time area (ly·yr) | 44,217.44 | 17,124,148.55 |
+| Prepositioned forge-space × launch-time volume (ly³·yr) | $2.27892225\times10^{12}$ | $2.04336812\times10^{15}$ |
+| Vega-seeded forge-space × launch-time volume (ly³·yr) | $4.79807021\times10^{10}$ | $3.37692479\times10^{14}$ |
 | Certified post-docking proper-time gain per exterior transfer (yr) | 0.02484736 | 0.02487907 |
 
 The longest link allows a launch between years 0 and 695.419 at the cap. With a forge on its chord, the seed must reach a fraction between 0.487760 and 0.512276 of the way from HIP 28500. The most demanding seeded link joins HIP 89596 and HIP 40233, 9,865.334 ly apart at commissioning. Its launch window is $[0,1263.368]$ yr over all forge positions. Launch both mouths at year 73.547 from $(-31.422,\ 36.406,\ -45.482)$ ly relative to the seed origin in catalogue axes. Equal cruises at $0.68881968c$ deliver both at the deadline.
+
+| Trunk (HIP) | Prepositioned chord area (ly·yr) | Prepositioned volume (ly³·yr) | Vega-seeded volume (ly³·yr) |
+|---|---:|---:|---:|
+| 28500 – 89596 | 357,869.47 | $2.27892225\times10^{12}$ | $4.79807021\times10^{10}$ |
+| 89596 – 40233 | 2,054,488.32 | $2.94413885\times10^{13}$ | $6.75527712\times10^{10}$ |
+
+The longest chord has the smallest seeded four-volume. Requiring a Vega seed leaves 2.11% of its prepositioned volume. On HIP 89596 – 40233 the surviving fraction is 0.229%, all of it off the chord. Every trunk has a positive seeded four-volume within its prepositioned allowance.
 
 A common standard can move. Choosing Vega's measured velocity and zero potential gradient in its own frame gives $|\nabla\Psi|=5.86793\times10^{-5}$ in the catalogue frame (17.5916 km/s). Recomputing all intercepts on that commissioning leaf requires at most $0.68880238c$ and gives a post-docking lower bound of 0.02484664 yr per exterior transfer. The choice of standard and the precision with which different forges realize it are separate design parameters.
 
 **Operating margin.** Use proper age since docking as a label at every port. Each passive throat preserves that label. For a nontrivial exterior flight let $D$ and $\Delta t$ be spatial distance and time difference to the receiving port evaluated at *equal age*. Its extra proper age $h'$ before intercept obeys $(\gamma_j+|\gamma_j\mathbf u_j|)h'\ge D-\Delta t$ while $D>\Delta t$. This follows by applying the future-cone inequality and the reverse triangle inequality to the receiver displacement. For ports in one relay, test their actual separations. For distinct relays, minimize the distance between their linearly moving equal-age centres over the operating period, subtract the two port radii, and bound the time skew by $T|\gamma_j-\gamma_i|$. This includes direct interstellar light paths as well as local transfers.
 
-For another 8,332 yr of proper age after opening, these bounds give each trunk $e$ a positive allowance $h_e$ from the smaller of its two exit allowances. At zero residual, every three-transfer circuit gains at least **0.07454209 yr**. Each link may independently acquire a reciprocal calibration offset in the open interval $(-h_e,h_e)$ in proper years. Summing the remaining positive gains still certifies *every reduced circuit* over that operating period. These simultaneous per-link allowances are sufficient and conservative. They answer a different engineering question from the sharp triangle threshold for a velocity error shared by one forge.
+For another 8,332 yr of proper age after opening, these bounds give each trunk $e$ a positive allowance $h_e$ from the smaller of its two exit allowances. At zero residual, every three-transfer circuit gains at least **0.07454209 yr**. Each link may independently acquire a reciprocal calibration offset in the open interval $(-h_e,h_e)$ in proper years. Summing the remaining positive gains still certifies *every reduced circuit* over that operating period. These sufficient per-link allowances measure clock offsets in proper years. The frame-tolerance budgets above measure velocity errors at commissioning in km/s.
 
 ## Relay engineering
 

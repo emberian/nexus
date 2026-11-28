@@ -89,6 +89,89 @@ impl MovingTrunkWindow {
         Some((1.0 - f, f))
     }
 
+    /// Chord position (ly) × launch time (yr), for a prepositioned forge.
+    pub fn prepositioned_chord_area_ly_yr(&self) -> f64 {
+        let d = self.chord_ly;
+        let excess = (2. * self.beta_cap * self.era_yr - d).max(0.);
+        // Triangular ramp of slice widths, then a rectangle once the full
+        // chord is accessible. This form avoids subtracting nearly equal areas.
+        let ramp = excess.min(d);
+        (ramp * ramp + 2. * d * (excess - d).max(0.)) / (4. * self.beta_cap)
+    }
+
+    /// Forge position (ly³) × launch time (yr), for a prepositioned forge.
+    pub fn prepositioned_spacetime_volume_ly3_yr(&self) -> f64 {
+        let reach = 2. * self.beta_cap * self.era_yr;
+        let excess = (reach - self.chord_ly).max(0.);
+        std::f64::consts::PI * excess.powi(3) * (reach + self.chord_ly) / (48. * self.beta_cap)
+    }
+
+    /// Forge position (ly³) × launch time (yr), with a seed from the origin.
+    /// Integrates exact disk intersections through both halves of the lens.
+    pub fn seeded_spacetime_volume_ly3_yr(&self) -> f64 {
+        let Some((early, late)) = self.launch_window_yr else {
+            return 0.;
+        };
+        if late <= early {
+            return 0.;
+        }
+        // Normalize all spacetime coordinates by T for quadrature.
+        let [a, b] = self.endpoints_ly.map(|p| p.scale(1. / self.era_yr));
+        let half = 0.5 * self.chord_ly / self.era_yr;
+        let axis = if half == 0. {
+            Vec3::new(1., 0., 0.)
+        } else {
+            self.endpoints_ly[1]
+                .sub(self.endpoints_ly[0])
+                .scale(1. / self.chord_ly)
+        };
+        let mid = a.add(b).scale(0.5);
+        let p = -mid.dot(axis); // seed's axial coordinate about the midpoint
+        let q = mid.add(axis.scale(p)).norm(); // perpendicular distance to axis
+        let beta = self.beta_cap;
+        let seed = FORGE_SEED_BETA;
+        let lo = early / self.era_yr;
+        let hi = late / self.era_yr;
+        let mut cuts = vec![lo, hi];
+        // Times at which either pair of spherical boundaries first/last meets.
+        for l in [a.norm(), b.norm()] {
+            for t in [
+                (l - beta) / (seed - beta),
+                (beta - l) / (seed + beta),
+                (beta + l) / (seed + beta),
+            ] {
+                if t > lo && t < hi {
+                    cuts.push(t);
+                }
+            }
+        }
+        // The seed crosses the lens rim when (S²-p²-q²-r²)² = 4q²r²,
+        // r²=R²-half². Split at real roots before integrating in time.
+        let b2 = beta * beta;
+        let r0 = b2 - half * half;
+        let u = -p * p - q * q - r0;
+        let v = 2. * b2;
+        let w = seed * seed - b2;
+        let poly = [
+            u * u - 4. * q * q * r0,
+            2. * u * v + 8. * q * q * b2,
+            v * v + 2. * u * w - 4. * q * q * b2,
+            2. * v * w,
+            w * w,
+        ];
+        cuts.extend(polynomial_roots(&poly, lo, hi));
+        cuts.sort_by(f64::total_cmp);
+        let volume = |t| {
+            let r = beta * (1. - t);
+            let s = seed * t;
+            lens_half_slice(half, p, q, r, s) + lens_half_slice(half, -p, q, r, s)
+        };
+        cuts.windows(2)
+            .map(|t| integrate_smooth(&volume, t[0], t[1]))
+            .sum::<f64>()
+            * self.era_yr.powi(4)
+    }
+
     /// Exact launch window at a specified stationary forge, including its seed.
     /// The seed is dispatched at t'=0. A late launch waits at the forge.
     pub fn launch_at_forge(&self, forge: Vec3) -> Option<(f64, f64)> {
@@ -125,6 +208,160 @@ impl MovingTrunkWindow {
         });
         Some((length / (self.era_yr - launch_yr), turns))
     }
+}
+
+// Isolate the simple real roots of a low-degree polynomial between consecutive
+// stationary points. An even-multiplicity contact cannot exchange regimes.
+fn polynomial_roots(c: &[f64], lo: f64, hi: f64) -> Vec<f64> {
+    if c.len() == 2 {
+        let x = -c[0] / c[1];
+        return if lo < x && x < hi {
+            vec![x]
+        } else {
+            Vec::new()
+        };
+    }
+    let derivative: Vec<_> = (1..c.len()).map(|i| i as f64 * c[i]).collect();
+    let mut boundaries = polynomial_roots(&derivative, lo, hi);
+    boundaries.insert(0, lo);
+    boundaries.push(hi);
+    let eval = |x: f64| c.iter().rev().fold(0_f64, |a, b| a.mul_add(x, *b));
+    let mut roots = Vec::new();
+    for pair in boundaries.windows(2) {
+        let (mut a, mut b) = (pair[0], pair[1]);
+        let fa = eval(a);
+        if fa == 0. {
+            roots.push(a);
+        }
+        if (fa < 0.) == (eval(b) < 0.) {
+            continue;
+        }
+        for _ in 0..52 {
+            let m = 0.5 * (a + b);
+            if (eval(m) < 0.) == (fa < 0.) {
+                a = m;
+            } else {
+                b = m;
+            }
+        }
+        roots.push(0.5 * (a + b));
+    }
+    roots
+}
+
+// Positive abscissas and weights of the 32-point Gauss–Legendre rule.
+const GAUSS32: [(f64, f64); 16] = [
+    (0.048307665687738324, 0.09654008851472785),
+    (0.1444719615827965, 0.09563872007927485),
+    (0.23928736225213706, 0.09384439908080454),
+    (0.33186860228212767, 0.0911738786957639),
+    (0.42135127613063533, 0.08765209300440374),
+    (0.5068999089322294, 0.08331192422694672),
+    (0.5877157572407623, 0.07819389578707044),
+    (0.6630442669302152, 0.07234579410884862),
+    (0.7321821187402897, 0.06582222277636195),
+    (0.7944837959679424, 0.05868409347853558),
+    (0.84936761373257, 0.050998059262376154),
+    (0.8963211557660521, 0.042835898022226704),
+    (0.9349060759377397, 0.03427386291302141),
+    (0.9647622555875064, 0.02539206530926214),
+    (0.9856115115452684, 0.01627439473090571),
+    (0.9972638618494816, 0.007018610009470136),
+];
+
+// t = lo+(hi-lo)u²(3-2u) smooths square roots at tangencies on either end.
+fn integrate_smooth(f: &impl Fn(f64) -> f64, lo: f64, hi: f64) -> f64 {
+    let width = hi - lo;
+    if width <= 0. {
+        return 0.;
+    }
+    let mut sum = 0.;
+    for (x, w) in GAUSS32 {
+        let u = 0.5 * (1. - x);
+        let y = width * u * u * (3. - 2. * u);
+        sum += w * 3. * u * (1. - u) * (f(lo + y) + f(hi - y));
+    }
+    sum * width
+}
+
+// Circular segment r²(θ−sin θ cos θ), with θ the half opening angle.
+fn circle_segment(r2: f64, height: f64, axial: f64) -> f64 {
+    let theta = height.atan2(axial);
+    if theta < 0.02 {
+        let t2 = theta * theta;
+        return r2 * theta * t2 * (2. / 3. + t2 * (-2. / 15. + t2 * (4. / 315. - t2 * 2. / 2835.)));
+    }
+    r2 * theta - height * axial
+}
+
+fn disk_overlap(r2: f64, s2: f64, q: f64) -> f64 {
+    let (r, s) = (r2.sqrt(), s2.sqrt());
+    if r + s <= q {
+        return 0.;
+    }
+    if (r - s).abs() >= q {
+        return std::f64::consts::PI * r2.min(s2);
+    }
+    let height =
+        (((r + s - q) * (r + s + q) * (q + r - s) * (q - r + s)).max(0.)).sqrt() / (2. * q);
+    let offset = (r - s) * (r + s) / q;
+    circle_segment(r2, height, 0.5 * (q + offset)) + circle_segment(s2, height, 0.5 * (q - offset))
+}
+
+// On the positive chord half the farther delivery ball is centered at -half.
+// Its overlap with the seed changes disk regime only at the axial extrema of
+// the circle where their sphere boundaries meet.
+fn lens_half_slice(half: f64, p: f64, q: f64, r: f64, s: f64) -> f64 {
+    let lo = 0_f64.max(p - s);
+    let hi = (r - half).min(p + s);
+    if hi <= lo {
+        return 0.;
+    }
+    let dz = p + half;
+    let l = dz.hypot(q);
+    if l >= r + s {
+        return 0.;
+    }
+    let mut cuts = [lo, hi, hi, hi];
+    if l > (r - s).abs() {
+        let axial = 0.5 * (l + (r - s) * (r + s) / l);
+        let radius =
+            (((r + s - l) * (r + s + l) * (l + r - s) * (l - r + s)).max(0.)).sqrt() / (2. * l);
+        let center = -half + axial * (dz / l);
+        let span = radius * (q / l);
+        cuts[1] = (center - span).clamp(lo, hi);
+        cuts[2] = (center + span).clamp(lo, hi);
+    }
+    let disks = |z: f64| {
+        let x = z + half;
+        let y = z - p;
+        (((r - x) * (r + x)).max(0.), ((s - y) * (s + y)).max(0.))
+    };
+    let mut volume = 0.;
+    for ab in cuts.windows(2) {
+        let width = ab[1] - ab[0];
+        if width <= 0. {
+            continue;
+        }
+        let (rr, ss) = disks(0.5 * (ab[0] + ab[1]));
+        if rr.sqrt() + ss.sqrt() <= q {
+            continue;
+        }
+        if (rr.sqrt() - ss.sqrt()).abs() >= q {
+            // Containment over this interval: disk area is quadratic in z.
+            volume += std::f64::consts::PI * width * (rr.min(ss) - width * width / 12.);
+        } else {
+            volume += integrate_smooth(
+                &|z| {
+                    let (rr, ss) = disks(z);
+                    disk_overlap(rr, ss, q)
+                },
+                ab[0],
+                ab[1],
+            );
+        }
+    }
+    volume
 }
 
 struct DockedRelay {
@@ -864,6 +1101,88 @@ mod tests {
     }
 
     #[test]
+    fn galaxy_deployment_measure_matches_spatial_grids() {
+        // Integrate the allowed time at each spatial grid midpoint. This uses
+        // only point-to-port distances, independent of all disk/lens formulas.
+        let stars = [
+            Star::new("A", Vec3::new(-0.3, 0.1, 0.2), Vec3::ZERO),
+            Star::new("B", Vec3::new(0.6, 0.3, -0.1), Vec3::ZERO),
+        ];
+        let mut e = moving_trunk_schedule(&stars, Vec3::ZERO, Vec3::ZERO, 2., 0.6, 0.01)
+            .unwrap()
+            .remove(0);
+        let width = 2. * e.beta_cap * e.era_yr;
+        let side = 112;
+        let dx = width / side as f64;
+        let center = e.endpoints_ly[0].add(e.endpoints_ly[1]).scale(0.5);
+        let mut prep = 0.;
+        let mut seeded = 0.;
+        for i in 0..side {
+            for j in 0..side {
+                for k in 0..side {
+                    let coord = |n| (n as f64 + 0.5) * dx - 0.5 * width;
+                    let pos = center.add(Vec3::new(coord(i), coord(j), coord(k)));
+                    let latest = e.era_yr - e.longer_arm(pos) / e.beta_cap;
+                    prep += latest.max(0.);
+                    seeded += (latest - pos.norm() / FORGE_SEED_BETA).max(0.);
+                }
+            }
+        }
+        assert!((prep * dx.powi(3) / e.prepositioned_spacetime_volume_ly3_yr() - 1.).abs() < 1e-4);
+        assert!((seeded * dx.powi(3) / e.seeded_spacetime_volume_ly3_yr() - 1.).abs() < 1e-4);
+        for d in [0., 0.7, 1.6, 2.4, 3.] {
+            e.chord_ly = d;
+            let dx = d / 20000.;
+            let grid = (0..20000)
+                .map(|i| {
+                    let x = (i as f64 + 0.5) * dx;
+                    dx * (e.era_yr - x.max(d - x) / e.beta_cap).max(0.)
+                })
+                .sum::<f64>();
+            assert!((grid - e.prepositioned_chord_area_ly_yr()).abs() < 1e-8);
+        }
+        assert_eq!(e.prepositioned_spacetime_volume_ly3_yr(), 0.);
+        e.endpoints_ly = [Vec3::ZERO; 2];
+        e.chord_ly = 0.;
+        e.launch_window_yr = Some((0., e.era_yr));
+        let sphere = std::f64::consts::PI * e.era_yr.powi(4) / 3.;
+        let b = e.beta_cap;
+        let s = FORGE_SEED_BETA;
+        assert!(
+            (e.prepositioned_spacetime_volume_ly3_yr() / (sphere * b.powi(3)) - 1.).abs() < 1e-13
+        );
+        assert!(
+            (e.seeded_spacetime_volume_ly3_yr() / (sphere * (s * b / (s + b)).powi(3)) - 1.).abs()
+                < 1e-13
+        );
+        // Coincident off-origin docks with a delayed first feasible launch.
+        // Here each time slice is an ordinary unequal-sphere intersection.
+        let dist = 1.5;
+        e.endpoints_ly = [Vec3::new(0., dist, 0.); 2];
+        let first = (dist - b * e.era_yr) / (s - b);
+        e.launch_window_yr = Some((first, e.era_yr));
+        let dt = (e.era_yr - first) / 20000.;
+        let reference = (0..20000)
+            .map(|i| {
+                let t = first + (i as f64 + 0.5) * dt;
+                let r = b * (e.era_yr - t);
+                let seed = s * t;
+                if seed >= dist + r {
+                    return 4. * std::f64::consts::PI * r.powi(3) / 3.;
+                }
+                std::f64::consts::PI
+                    * (r + seed - dist).powi(2)
+                    * (dist * dist + 2. * dist * (r + seed) - 3. * (r - seed).powi(2))
+                    / (12. * dist)
+            })
+            .sum::<f64>()
+            * dt;
+        assert!((e.seeded_spacetime_volume_ly3_yr() / reference - 1.).abs() < 1e-9);
+        e.launch_window_yr = None;
+        assert_eq!(e.seeded_spacetime_volume_ly3_yr(), 0.);
+    }
+
+    #[test]
     fn galaxy_real_deployment_windows() {
         use crate::galaxy::{catalog, Cohort, MIN_MOUTH_HOP_LY};
         let stars = catalog(Cohort::Terragen).unwrap();
@@ -878,6 +1197,32 @@ mod tests {
         )
         .unwrap();
         assert_eq!(schedule.len(), 7875);
+        let mut ranges = [(f64::INFINITY, 0_f64); 3];
+        for e in &schedule {
+            let metrics = [
+                e.prepositioned_chord_area_ly_yr(),
+                e.prepositioned_spacetime_volume_ly3_yr(),
+                e.seeded_spacetime_volume_ly3_yr(),
+            ];
+            assert!(metrics[2] > 0. && metrics[2] <= metrics[1]);
+            for (range, &x) in ranges.iter_mut().zip(&metrics) {
+                range.0 = range.0.min(x);
+                range.1 = range.1.max(x);
+            }
+            let reference = match (stars[e.u].hip, stars[e.v].hip) {
+                (Some(28500), Some(89596)) => Some(47_980_702_094.19),
+                (Some(89596), Some(40233)) => Some(67_552_771_175.93),
+                _ => None,
+            };
+            if let Some(seed_volume_64_point) = reference {
+                assert!((metrics[2] / seed_volume_64_point - 1.).abs() < 1e-10);
+                eprintln!(
+                    "volumes {} – {} {metrics:?}",
+                    stars[e.u].name, stars[e.v].name
+                );
+            }
+        }
+        eprintln!("volume ranges {ranges:?}");
         let net = docked_trunk_network(&schedule, None).unwrap();
         assert_eq!(net.mouths.len(), 15_750);
         let forward_01 = 0;

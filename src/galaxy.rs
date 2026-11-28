@@ -8,7 +8,8 @@
 //! switch times. [`physical_port_prefix_audit`] and [`port_triangle_report`] resolve
 //! the individual mouths and their vacuum light paths. [`calibration_tolerance`]
 //! and [`port_calibration_tolerance`] bracket the worst shared forge error for
-//! triangles. [`crate::nexus_canon::moving_trunk_schedule`] returns the construction
+//! triangles. [`all_cycle_calibration`] audits all reduced routed walks.
+//! [`crate::nexus_canon::moving_trunk_schedule`] returns the construction
 //! and operating windows of the same physical mesh.
 
 use crate::spacetime::{Event4, Vec3, AU_PER_LY};
@@ -1020,6 +1021,14 @@ pub fn port_calibration_tolerance(
     calibration_bounds(stars, 0.0, Some(&ports))
 }
 
+fn calibration_chord(stars: &[Star], ports: Option<&PhysicalPorts>, i: usize, j: usize) -> Vec3 {
+    let sep = match ports {
+        Some(p) => p.positions[j * p.n + i].sub(p.positions[i * p.n + j]),
+        None => stars[j].pos_ly.sub(stars[i].pos_ly),
+    };
+    sep.scale(stars[j].proper_rate())
+}
+
 fn calibration_bounds(
     stars: &[Star],
     hop_yr: f64,
@@ -1039,11 +1048,7 @@ fn calibration_bounds(
     for i in 0..n {
         speed = speed.max(stars[i].vel.norm());
         for j in i + 1..n {
-            let separation = match ports {
-                Some(p) => p.positions[j * n + i].sub(p.positions[i * n + j]),
-                None => stars[j].pos_ly.sub(stars[i].pos_ly),
-            };
-            let d = separation.scale(stars[j].proper_rate());
+            let d = calibration_chord(stars, ports, i, j);
             chords[i][j] = d;
             lengths[i][j] = d.norm();
         }
@@ -1142,6 +1147,515 @@ fn calibration_bounds(
         failing_beta: failing,
         witness_triangle: tri,
         witness_directions: dirs,
+    })
+}
+
+/// Proper-time transfer between distinct trunks at the same relay.
+#[derive(Clone, Copy, Debug)]
+pub enum CalibrationRouter {
+    Constant { hop_yr: f64 },
+    GoldenShell { radius_ly: f64 },
+}
+
+/// One realizable calibration at epoch zero in the heliocentric frame.
+#[derive(Clone, Debug)]
+pub struct CalibrationWitness {
+    pub beta: f64,
+    /// Relay traversal order; the final link closes to the first relay.
+    pub cycle: Vec<usize>,
+    /// One vector per traversed trunk, always in its lower-index owner's convention.
+    /// Shared-forge witnesses repeat exactly the same vector for an owner.
+    pub errors: Vec<Vec3>,
+    pub return_margin_yr: f64,
+}
+
+#[derive(Clone, Debug)]
+pub struct AllCycleCalibration {
+    /// Lower endpoint for min_C (nominal proper margin / sum of chord norms).
+    pub perimeter_ratio: f64,
+    /// Perimeter certificate with the relativistic denominator included.
+    pub perimeter_safe_beta: f64,
+    /// Exact per-edge support, relaxed over directed nonbacktracking walks.
+    pub independent_safe_beta: f64,
+    pub independent_witness: Option<CalibrationWitness>,
+    /// Also groups the two owned chords at each local minimum of a walk.
+    pub forge_safe_beta: f64,
+    pub forge_witness: Option<CalibrationWitness>,
+    /// Exact replay of the best linear four-link circuit (both orientations checked).
+    pub four_link_forge_witness: Option<CalibrationWitness>,
+}
+
+#[derive(Clone, Copy)]
+enum ErrorModel {
+    Perimeter,
+    Independent,
+    SharedForge,
+}
+
+struct CalibrationGraph<'a> {
+    stars: &'a [Star],
+    // Signed effective displacement in traversal order; velocity in the
+    // denominator is always that of the original higher-index destination.
+    chord: Vec<Vec3>,
+    length: Vec<f64>,
+    turn: Vec<f64>,
+    // At a turn through the common owner of two links, this much of the
+    // independent linear support cancels. Any further repeated owners can
+    // only improve the resulting lower bound.
+    cancellation: Vec<f64>,
+    vmax: f64,
+}
+
+impl<'a> CalibrationGraph<'a> {
+    fn new(stars: &'a [Star], router: CalibrationRouter) -> Result<Self, String> {
+        let n = stars.len();
+        if n < 3 {
+            return Err("calibration requires at least three relays".into());
+        }
+        for s in stars {
+            s.validate()?;
+        }
+        let (hop, ports) = match router {
+            CalibrationRouter::Constant { hop_yr } => {
+                require_router_hop(hop_yr)?;
+                (hop_yr, None)
+            }
+            CalibrationRouter::GoldenShell { radius_ly } => {
+                require_router_hop(radius_ly)?;
+                (
+                    0.,
+                    Some(PhysicalPorts::new(
+                        stars,
+                        radius_ly,
+                        0.,
+                        HELIOCENTRIC_FOLIATION,
+                    )?),
+                )
+            }
+        };
+        let mut chord = vec![Vec3::ZERO; n * n];
+        let mut length = vec![0.; n * n];
+        for h in 0..n {
+            for b in h + 1..n {
+                let d = calibration_chord(stars, ports.as_ref(), h, b);
+                let l = d.norm();
+                if !l.is_finite() {
+                    return Err("nonfinite calibration chord".into());
+                }
+                chord[h * n + b] = d;
+                chord[b * n + h] = d.scale(-1.);
+                length[h * n + b] = l;
+                length[b * n + h] = l;
+            }
+        }
+        let mut turn = vec![f64::INFINITY; n * n * n];
+        let mut cancellation = vec![0.; n * n * n];
+        for a in 0..n {
+            for h in 0..n {
+                if a == h {
+                    continue;
+                }
+                for b in 0..n {
+                    if a == b || h == b {
+                        continue;
+                    }
+                    let i = (a * n + h) * n + b;
+                    turn[i] = ports.as_ref().map_or(hop, |p| p.turn_time(h, a, b));
+                    if !(turn[i] > 0. && turn[i].is_finite()) {
+                        return Err("turns require positive finite transfer times".into());
+                    }
+                    if h < a && h < b {
+                        cancellation[i] = length[a * n + h] + length[h * n + b]
+                            - chord[a * n + h].add(chord[h * n + b]).norm();
+                    }
+                }
+            }
+        }
+        Ok(Self {
+            stars,
+            chord,
+            length,
+            turn,
+            cancellation,
+            vmax: stars.iter().map(|s| s.vel.norm()).fold(0., f64::max),
+        })
+    }
+
+    // For signed D, min δ·D/(1−δ·v) = −q, where q = ε |D−qv|.
+    // The rationalized positive quadratic root also works as ε tends to zero.
+    fn support(&self, edge: usize, e: f64) -> f64 {
+        let n = self.stars.len();
+        let l = self.length[edge];
+        if l == 0. {
+            return 0.;
+        }
+        let v = self.stars[(edge / n).max(edge % n)].vel;
+        let projection = e * self.chord[edge].dot(v) / l;
+        let denom = 1. - e * e * v.norm_sq();
+        let root = (denom + projection * projection).sqrt();
+        if projection < 0. {
+            e * l * (root - projection) / denom
+        } else {
+            e * l / (root + projection)
+        }
+    }
+
+    /// Frontier Bellman–Ford from an implicit zero-cost super-source. A state
+    /// is an arrival (a,h). Only (h,b) with b != a,h can follow it. A fixed
+    /// point supplies potentials on every arrival; a predecessor cycle supplies
+    /// the opposing walk. The debit leaves slack for floating-point addition.
+    fn negative_cycle(&self, e: f64, model: ErrorModel) -> Option<Vec<usize>> {
+        let n = self.stars.len();
+        let size = n * n;
+        let loss: Vec<_> = (0..size)
+            .map(|i| match model {
+                ErrorModel::Perimeter => e * self.length[i],
+                ErrorModel::Independent => self.support(i, e),
+                ErrorModel::SharedForge => e * self.length[i] / (1. - e * self.vmax),
+            })
+            .collect();
+        let credit = if matches!(model, ErrorModel::SharedForge) {
+            e
+        } else {
+            0.
+        };
+        let mut dist = vec![0.; size];
+        let mut pred = vec![usize::MAX; size];
+        let mut front: Vec<_> = (0..size).filter(|&i| i / n != i % n).collect();
+        let mut queued = vec![false; size];
+        let mut next = Vec::new();
+        while !front.is_empty() {
+            for &state in &front {
+                let h = state % n;
+                let base = dist[state];
+                for b in 0..n {
+                    let to = h * n + b;
+                    let k = state * n + b;
+                    let turn = self.turn[k];
+                    if !turn.is_finite() {
+                        continue;
+                    }
+                    let debit = 64.
+                        * f64::EPSILON
+                        * (turn
+                            + loss[to]
+                            + f64::abs(base)
+                            + credit * (self.length[state] + self.cancellation[k].abs()));
+                    let cost = (turn - loss[to]) + credit * self.cancellation[k] - debit;
+                    if base + cost < dist[to] {
+                        dist[to] = base + cost;
+                        pred[to] = state;
+                        if !queued[to] {
+                            queued[to] = true;
+                            next.push(to);
+                        }
+                    }
+                }
+            }
+            // Functional predecessor graph; each state is inspected at most
+            // once in this sweep. Reverse the chain to recover traversal order.
+            let mut mark = vec![usize::MAX; size];
+            for &start in &next {
+                let mut u = start;
+                while u != usize::MAX && mark[u] == usize::MAX {
+                    mark[u] = start;
+                    u = pred[u];
+                }
+                if u != usize::MAX && mark[u] == start {
+                    let mut cycle = vec![u % n];
+                    let mut v = pred[u];
+                    while v != u {
+                        cycle.push(v % n);
+                        v = pred[v];
+                    }
+                    cycle.reverse();
+                    return Some(cycle);
+                }
+            }
+            for &i in &next {
+                queued[i] = false;
+            }
+            front.clear();
+            std::mem::swap(&mut front, &mut next);
+        }
+        None
+    }
+
+    // Every simple quadrilateral has a unique least relay and three cyclic
+    // orders up to reversal. Grouped linear support is reversal invariant;
+    // retain the orientation with the smaller physical return time.
+    fn four_link_witness(&self) -> Option<CalibrationWitness> {
+        let n = self.stars.len();
+        let mut best = f64::INFINITY;
+        let mut cycle = Vec::new();
+        for a in 0..n {
+            for b in a + 1..n {
+                for c in b + 1..n {
+                    for d in c + 1..n {
+                        for [p, q, r] in [[b, c, d], [b, d, c], [c, b, d]] {
+                            let order = [a, p, q, r];
+                            let mut perimeter = 0.;
+                            let mut forward = 0.;
+                            let mut reverse = 0.;
+                            for i in 0..4 {
+                                let (j, h, k) = (order[(i + 3) % 4], order[i], order[(i + 1) % 4]);
+                                let turn = (j * n + h) * n + k;
+                                perimeter += self.length[h * n + k] - self.cancellation[turn];
+                                forward += self.turn[turn];
+                                reverse += self.turn[(k * n + h) * n + j];
+                            }
+                            let ratio = forward.min(reverse) / perimeter;
+                            if ratio < best {
+                                best = ratio;
+                                cycle = if forward <= reverse {
+                                    order.to_vec()
+                                } else {
+                                    vec![a, r, q, p]
+                                };
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // Use the linear minimizer's owner directions and replay exact offsets.
+        self.forge_witness(cycle, 0.)
+    }
+
+    /// Improve simple multi-hop candidates by inserting, deleting or replacing
+    /// a relay. On a simple ring the per-turn cancellations account for every
+    /// repeated owner, so the linear ratio ranks real shared assignments.
+    fn improve_forge_cycle(&self, seed: &[usize]) -> Option<CalibrationWitness> {
+        let n = self.stars.len();
+        let mut walk = Vec::new();
+        for h in seed {
+            if !walk.contains(h) {
+                walk.push(*h);
+            }
+        }
+        if walk.len() < 3 {
+            return None;
+        }
+        let ratio = |w: &[usize]| {
+            let mut gain = 0.;
+            let mut support = 0.;
+            let len = w.len();
+            for i in 0..len {
+                let (a, h, b) = (w[(i + len - 1) % len], w[i], w[(i + 1) % len]);
+                let k = (a * n + h) * n + b;
+                gain += self.turn[k];
+                support += self.length[h * n + b] - self.cancellation[k];
+            }
+            gain / support
+        };
+        loop {
+            let mut best = walk.clone();
+            let mut score = ratio(&walk);
+            let mut consider = |candidate: &[usize]| {
+                let next = ratio(candidate);
+                if next < score * (1. - 1e-13) {
+                    best = candidate.to_vec();
+                    score = next;
+                }
+            };
+            for i in 0..walk.len() {
+                let mut trial = walk.clone();
+                trial.remove(i);
+                if trial.len() >= 3 {
+                    consider(&trial);
+                }
+                for h in 0..n {
+                    if walk.contains(&h) {
+                        continue;
+                    }
+                    let mut replacement = walk.clone();
+                    replacement[i] = h;
+                    consider(&replacement);
+                    let mut insertion = walk.clone();
+                    insertion.insert(i, h);
+                    consider(&insertion);
+                }
+                for j in i + 1..walk.len() {
+                    let mut reversed = walk.clone();
+                    reversed[i..=j].reverse();
+                    consider(&reversed);
+                }
+            }
+            if best == walk {
+                break;
+            }
+            walk = best;
+        }
+        self.forge_witness(walk, 0.)
+    }
+
+    fn forge_witness(&self, mut cycle: Vec<usize>, lower: f64) -> Option<CalibrationWitness> {
+        let forward = self.witness(cycle.clone(), ErrorModel::SharedForge, lower);
+        cycle.reverse();
+        let reverse = self.witness(cycle, ErrorModel::SharedForge, lower);
+        forward
+            .into_iter()
+            .chain(reverse)
+            .min_by(|a, b| a.beta.total_cmp(&b.beta))
+    }
+
+    fn threshold(&self, model: ErrorModel, initial: f64) -> (f64, Vec<usize>) {
+        let limit = if matches!(model, ErrorModel::Perimeter) {
+            f64::INFINITY
+        } else {
+            1. - f64::EPSILON
+        };
+        if !initial.is_finite() {
+            return (limit, Vec::new());
+        }
+        let mut lo = 0.;
+        let mut hi = initial.clamp(f64::MIN_POSITIVE, limit);
+        let mut cycle = loop {
+            if let Some(w) = self.negative_cycle(hi, model) {
+                break w;
+            }
+            lo = hi;
+            if hi == limit {
+                return (lo, Vec::new());
+            }
+            hi = (2. * hi).min(limit);
+        };
+        while hi - lo > hi * 2e-11 {
+            let mid = 0.5 * (lo + hi);
+            if let Some(w) = self.negative_cycle(mid, model) {
+                hi = mid;
+                cycle = w;
+            } else {
+                lo = mid;
+            }
+        }
+        (lo, cycle)
+    }
+
+    fn witness(&self, cycle: Vec<usize>, model: ErrorModel, lo: f64) -> Option<CalibrationWitness> {
+        if cycle.is_empty() {
+            return None;
+        }
+        let n = self.stars.len();
+        let k = cycle.len();
+        let mut turns = 0.;
+        let mut owned = vec![Vec3::ZERO; n];
+        let mut net_count = vec![0_i32; n * n];
+        let mut edges = Vec::with_capacity(k);
+        for i in 0..k {
+            let (a, h, b) = (cycle[(i + k - 1) % k], cycle[i], cycle[(i + 1) % k]);
+            turns += self.turn[(a * n + h) * n + b];
+            let edge = h * n + b;
+            owned[h.min(b)] = owned[h.min(b)].add(self.chord[edge]);
+            net_count[h.min(b) * n + h.max(b)] += if h < b { 1 } else { -1 };
+            edges.push(edge);
+        }
+        let evaluate = |e: f64| {
+            let errors: Vec<_> = edges
+                .iter()
+                .map(|&edge| {
+                    let (h, b) = (edge / n, edge % n);
+                    let (u, v) = (h.min(b), h.max(b));
+                    let d = match model {
+                        ErrorModel::Independent => {
+                            let balance = net_count[u * n + v];
+                            if balance == 0 {
+                                return Vec3::ZERO;
+                            }
+                            let dir = if balance > 0 { u * n + v } else { v * n + u };
+                            self.chord[dir].sub(self.stars[v].vel.scale(self.support(dir, e)))
+                        }
+                        _ => owned[u],
+                    };
+                    let len = d.norm();
+                    if len == 0. {
+                        Vec3::ZERO
+                    } else {
+                        d.scale(-e / len)
+                    }
+                })
+                .collect();
+            let margin = edges.iter().zip(&errors).fold(turns, |sum, (&i, &d)| {
+                sum + d.dot(self.chord[i]) / (1. - d.dot(self.stars[(i / n).max(i % n)].vel))
+            });
+            (margin, errors)
+        };
+        let mut lower = lo;
+        let mut upper = (lo * (1. + 1e-8)).max(1e-15).min(1. - f64::EPSILON);
+        // Replay with one assignment per physical trunk/owner, including
+        // cancellation when a walk uses the same trunk in opposite directions.
+        let fails = |e| evaluate(e).0 < -128. * f64::EPSILON * (k as f64) * turns;
+        while !fails(upper) {
+            if upper >= 1. - f64::EPSILON {
+                return None;
+            }
+            upper = (2. * upper).min(1. - f64::EPSILON);
+        }
+        while upper - lower > upper * 2e-11 {
+            let mid = 0.5 * (upper + lower);
+            if fails(mid) {
+                upper = mid;
+            } else {
+                lower = mid;
+            }
+        }
+        let (return_margin_yr, errors) = evaluate(upper);
+        Some(CalibrationWitness {
+            beta: errors.iter().map(|d| d.norm()).fold(upper, f64::max),
+            cycle,
+            errors,
+            return_margin_yr,
+        })
+    }
+}
+
+/// Heliocentric, epoch-zero all-length bounds. Bisection uses all reduced
+/// routed walks, including repeated relays. An independent threshold is sharp
+/// to the reported bracket when the directed relaxation has a matching
+/// reciprocal witness. A shared witness always reuses its owner's vector.
+pub fn all_cycle_calibration(
+    stars: &[Star],
+    router: CalibrationRouter,
+) -> Result<AllCycleCalibration, String> {
+    let g = CalibrationGraph::new(stars, router)?;
+    let min_turn = g.turn.iter().copied().fold(f64::INFINITY, f64::min);
+    let longest = g.length.iter().copied().fold(0., f64::max);
+    let (ratio, _) = g.threshold(ErrorModel::Perimeter, 2. * min_turn / longest);
+    let (ind, ic) = g.threshold(ErrorModel::Independent, ratio * (1. + 1e-6));
+    let (forge, fc) = g.threshold(ErrorModel::SharedForge, ind * 1.2);
+    let four_link_forge_witness = g.four_link_witness();
+    let mut forge_witness = g
+        .forge_witness(fc.clone(), forge)
+        .into_iter()
+        .chain(four_link_forge_witness.clone())
+        .min_by(|a, b| a.beta.total_cmp(&b.beta));
+    for seed in [
+        &fc[..],
+        &ic[..],
+        four_link_forge_witness
+            .as_ref()
+            .map_or(&[][..], |w| &w.cycle),
+    ] {
+        // A repeated relay can be shortcut on either visit. Try each
+        // starting leg before simplifying a walk to its first relay visits.
+        let mut ring = seed.to_vec();
+        for _ in 0..ring.len() {
+            if let Some(w) = g.improve_forge_cycle(&ring) {
+                if forge_witness.as_ref().is_none_or(|best| w.beta < best.beta) {
+                    forge_witness = Some(w);
+                }
+            }
+            ring.rotate_left(1);
+        }
+    }
+    Ok(AllCycleCalibration {
+        perimeter_ratio: ratio,
+        perimeter_safe_beta: (1. / (1. / ratio + g.vmax)).min(1. - f64::EPSILON),
+        independent_safe_beta: ind,
+        independent_witness: g.witness(ic, ErrorModel::Independent, ind),
+        forge_safe_beta: forge,
+        forge_witness,
+        four_link_forge_witness,
     })
 }
 
@@ -1556,6 +2070,115 @@ mod router_census_tests {
         let bound = calibration_tolerance(&stars, 0.2).unwrap();
         assert!((bound.safe_beta - 0.1).abs() < 1e-14);
         assert!((bound.failing_beta.unwrap() - 0.1).abs() < 1e-14);
+        // Relaxing the inverse of the 7-ly trunk independently would give
+        // 0.2/7 from an impossible two-cycle. The reduced triangle costs 0.6.
+        let all =
+            all_cycle_calibration(&stars, CalibrationRouter::Constant { hop_yr: 0.2 }).unwrap();
+        assert!((all.independent_safe_beta - 0.6 / 14.).abs() < 1e-11);
+        assert!((all.independent_witness.unwrap().beta - 0.6 / 14.).abs() < 1e-11);
+        assert!((all.forge_safe_beta - 0.1).abs() < 1e-11);
+        assert!((all.forge_witness.unwrap().beta - 0.1).abs() < 1e-11);
+        assert!(all.four_link_forge_witness.is_none());
+    }
+
+    #[test]
+    fn galaxy_calibration_exact_directed_support() {
+        let stars = [(0., 0.1), (4., 0.8), (7., -0.6)]
+            .map(|(x, v)| Star::new("clock", Vec3::new(x, 0., 0.), Vec3::new(v, 0., 0.)));
+        let g = CalibrationGraph::new(&stars, CalibrationRouter::Constant { hop_yr: 0.2 }).unwrap();
+        for (h, b) in [(0, 1), (1, 0), (1, 2), (2, 1)] {
+            let e = 0.3;
+            let (u, v) = (h.min(b), h.max(b));
+            let sign = if h < b { 1. } else { -1. };
+            let d = Vec3::new(-sign * e, 0., 0.);
+            let offset = calibrated_offset(&stars[u], &stars[v], 0., Vec3::ZERO, d, e).unwrap();
+            assert!((g.support(h * 3 + b, e) + sign * offset).abs() < 1e-14);
+        }
+    }
+
+    #[test]
+    fn galaxy_all_cycle_catalog_calibration() {
+        let stars = catalog(Cohort::Terragen).unwrap();
+        for router in [
+            CalibrationRouter::Constant {
+                hop_yr: MIN_MOUTH_HOP_LY,
+            },
+            CalibrationRouter::Constant { hop_yr: 0.09 },
+            CalibrationRouter::GoldenShell { radius_ly: 0.09 },
+        ] {
+            let audit = all_cycle_calibration(&stars, router).unwrap();
+            let ind = audit.independent_witness.as_ref().unwrap();
+            let forge = audit.forge_witness.as_ref().unwrap();
+            eprintln!("{router:?} perimeter {:.14e} safe {:.14e} independent {:.14e}..{:.14e} {:?} forge {:.14e}..{:.14e} {:?}",
+                audit.perimeter_ratio,audit.perimeter_safe_beta,audit.independent_safe_beta,ind.beta,ind.cycle,
+                audit.forge_safe_beta,forge.beta,forge.cycle);
+            let four = audit.four_link_forge_witness.as_ref().unwrap();
+            eprintln!("four {:.14e} {:?}", four.beta, four.cycle);
+            assert_eq!(
+                (ind.cycle.len(), four.cycle.len(), forge.cycle.len()),
+                (4, 4, 9)
+            );
+            let (ind_kms, forge_kms) = match router {
+                CalibrationRouter::Constant { hop_yr } if hop_yr < 0.03 => {
+                    (0.601444869, 0.69997340)
+                }
+                CalibrationRouter::Constant { .. } => (2.477020202, 2.88280497),
+                CalibrationRouter::GoldenShell { .. } => (0.788629054, 0.99650252),
+            };
+            assert!((ind.beta * KM_S_PER_C - ind_kms).abs() < 1e-8);
+            assert!((forge.beta * KM_S_PER_C - forge_kms).abs() < 1e-7);
+            assert!(audit.perimeter_safe_beta <= audit.independent_safe_beta);
+            assert!(
+                audit.forge_safe_beta >= audit.independent_safe_beta
+                    && audit.forge_safe_beta <= forge.beta
+            );
+            // Rebuild every link in canonical commissioning order. Check that
+            // the advertised errors coexist on the physical network and make
+            // its actual proper-clock return negative.
+            for (w, shared) in [(ind, false), (forge, true), (four, true)] {
+                let mut assignments = std::collections::HashMap::new();
+                let mut margin = 0.;
+                for (i, &h) in w.cycle.iter().enumerate() {
+                    let len = w.cycle.len();
+                    let a = w.cycle[(i + len - 1) % len];
+                    let b = w.cycle[(i + 1) % len];
+                    assert_ne!(a, b);
+                    let (u, v) = (h.min(b), h.max(b));
+                    let key = (u, if shared { u } else { v });
+                    let d = w.errors[i];
+                    assert_eq!(*assignments.entry(key).or_insert(d), d);
+                    let (src, dst, turn) = match router {
+                        CalibrationRouter::Constant { hop_yr } => {
+                            (stars[u].clone(), stars[v].clone(), hop_yr)
+                        }
+                        CalibrationRouter::GoldenShell { radius_ly } => {
+                            let port = |host: usize, peer: usize| {
+                                port_star(
+                                    &stars[host],
+                                    peer - usize::from(peer > host),
+                                    stars.len() - 1,
+                                    radius_ly,
+                                )
+                            };
+                            let delta = port(h, b).pos_ly.sub(port(h, a).pos_ly);
+                            let (light, odd) = port_light_chord(
+                                delta,
+                                stars[h].vel.scale(1. / stars[h].proper_rate()),
+                            );
+                            (port(u, v), port(v, u), light + odd)
+                        }
+                    };
+                    let offset = calibrated_offset(&src, &dst, 0., Vec3::ZERO, d, w.beta).unwrap();
+                    margin += turn + if h < b { offset } else { -offset };
+                }
+                assert!(margin < 0. && (margin - w.return_margin_yr).abs() < 1e-13);
+            }
+            assert!(ind.return_margin_yr < 0. && forge.return_margin_yr < 0.);
+            assert!(
+                ind.beta >= audit.independent_safe_beta
+                    && ind.beta < audit.independent_safe_beta * (1. + 1e-8)
+            );
+        }
     }
 
     #[test]
