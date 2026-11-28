@@ -31,6 +31,12 @@ theorem valid_cut (edge : V → V → Prop) (j b : V) (p q : List V) :
   | nil => simp [valid]
   | cons i p ih => simp [valid, ih, and_assoc]
 
+theorem cost_nonneg {w : V → V → ℝ} (h : ∀ i j, 0 ≤ w i j) (j : V) (p : List V) :
+    0 ≤ cost w j p := by
+  induction p generalizing j with
+  | nil => exact le_rfl
+  | cons i p ih => exact add_nonneg (ih i) (h i j)
+
 variable (edge : V → V → Prop) (w : V → V → ℝ)
 
 /-- Simple paths from a virtual zero-cost source that can start at any vertex. -/

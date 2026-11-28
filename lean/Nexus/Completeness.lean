@@ -3,6 +3,7 @@ public import Nexus.Stationary
 
 @[expose] public section
 namespace Nexus.StationaryNetwork
+open scoped NNReal
 
 variable {M X : Type*} [MetricSpace X] [Fintype M] (N : StationaryNetwork M X)
 
@@ -143,6 +144,10 @@ theorem all_cycles_iff_simple :
   obtain ⟨hk, ψ, hp⟩ := N.completeness h
   exact N.soundness hk hp
 
+theorem critical_lt_one_iff : N.critical < 1 ↔ ∀ c, N.Reduced c → 0 < N.weight c :=
+  ⟨fun hk => let ⟨_, hp⟩ := N.critical_potential; N.soundness hk hp,
+    fun h => N.critical_lt_one fun c hc => h c hc.2⟩
+
 theorem positive_cycles_global (h : ∀ c ∈ N.simpleCycles, 0 < N.weight c) :
     ∃ Ψ : X → ℝ, LipschitzWith ⟨N.critical, N.critical_nonneg⟩ Ψ ∧
       (∀ t i, t + N.shift i - Ψ (N.site (N.mate i)) = t - Ψ (N.site i)) ∧
@@ -151,6 +156,24 @@ theorem positive_cycles_global (h : ∀ c ∈ N.simpleCycles, 0 < N.weight c) :
   obtain ⟨Ψ, hΨ, _, gates, leaves⟩ := N.global_foliation
     (k := ⟨N.critical, N.critical_nonneg⟩) hk hp
   exact ⟨Ψ, hΨ, gates, leaves⟩
+
+/-- The critical ratio is below one iff some time function `t - Ψ x` with
+Lipschitz constant below one is preserved by every throat. -/
+theorem critical_lt_one_iff_foliation : N.critical < 1 ↔
+    ∃ (k : ℝ≥0) (Ψ : X → ℝ), k < 1 ∧ LipschitzWith k Ψ ∧
+      ∀ t i, t + N.shift i - Ψ (N.site (N.mate i)) = t - Ψ (N.site i) := by
+  constructor
+  · intro hk
+    obtain ⟨Ψ, hΨ, gates, _⟩ := N.positive_cycles_global
+      (fun c hc => (N.critical_lt_one_iff.1 hk) c hc.2)
+    exact ⟨⟨N.critical, N.critical_nonneg⟩, Ψ, NNReal.coe_lt_coe.1 (by rw [NNReal.coe_one]; exact hk), hΨ, gates⟩
+  · rintro ⟨k, Ψ, hk, hΨ, gates⟩
+    have hp : N.Potential k (fun i => Ψ (N.site i)) := by
+      refine ⟨fun i => by linarith [gates 0 i], fun i j => ?_⟩
+      have h := hΨ.dist_le_mul (N.site j) (N.site i)
+      rw [Real.dist_eq, dist_comm] at h
+      exact h
+    exact N.critical_lt_one fun c hc => N.soundness (NNReal.coe_lt_coe.2 hk) hp c hc.2
 
 end Nexus.StationaryNetwork
 end
