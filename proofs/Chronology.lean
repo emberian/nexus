@@ -2,25 +2,27 @@
   Chronology.lean — Machine-checked core theorems for relativistic wormhole networks.
   Zero external dependencies (Lean 4 core `Init` only).
 
-  Proves:
+  Proves (in Lean 4 core `Init` only, over `Int` and polymorphic `Time`):
   1. Universal Simple-Cycle Reduction (CHRONOLOGY.md Theorem 2):
      In any spacetime with transitive chronological precedence respected along mouth
      worldlines, every closed timelike walk through wormhole throats reduces
      constructively to a simple cycle visiting pairwise-distinct entry mouths
      (hence of length at most |M|), without assuming staticity or additive weights.
-  2. Earliest-Arrival Transfer Equivalence & Interval Certificate (Lemma 1 & Theorem 1):
-     Monotone light-cone transfer operators characterize closed timelike curves via
-     F_C(τ₁) < τ₁, and F_C(τ_a) > τ_b certifies F_C(τ) > τ across all τ ∈ [τ_a, τ_b].
-  3. Nexus Foliation Soundness & McShane-Whitney Extension (Theorem 3):
-     Any κ-Lipschitz mouth potential (κ = num / den < 1) extends to the entire ambient
-     metric space with the same Lipschitz constant while interpolating every mouth
-     exactly, and forces strictly positive chronological weight W(C) > 0 on every
-     cycle with positive ambient perimeter.
-  4. Exact Rational Verifications (CHRONOLOGY.md §I.1.4 & Part III):
-     - Refutation of Getchell's DAG and outward-only ("no backtracking") sufficiency
-       criteria (both variable-speed star tree and uniform-0.70c outward tree).
-     - Lorentz-boosted comoving wormhole at β = 4/5 (γ = 5/3): naive equal-t snapshot
-       reports |Δt| > d_snap, whereas exact covariant round-trip delay is +L' > 0.
+  2. Monotone Interval Pruning (`monotone_interval_no_ctc`):
+     For any monotone operator `F : Int → Int`, `τ_b < F(τ_a)` certifies `τ < F(τ)`
+     across all `τ ∈ [τ_a, τ_b]` (the discrete order step used in branch-and-bound;
+     continuous real-valued Lemma 1 & Theorem 1B live in the Mathlib formalization).
+  3. Integer-Scaled McShane-Whitney Extension & Telescoping Sum Bound:
+     Any (num/den)-Lipschitz integer potential on a finite mouth list extends to an
+     integer-valued metric `dist : Space → Space → Int` preserving the Lipschitz bound
+     and interpolating every mouth, and any list of `CycleLeg` records whose potential
+     differences telescope to zero satisfies `0 < den * cycleWeight` when `num < den`
+     and `0 < cyclePerimeter`.
+  4. Arithmetic Counterexample Instances:
+     - Integer-scaled milli-year arithmetic checks for two outward-tree counterexample
+       fixtures against Getchell's sufficiency claims (using precomputed integer lags).
+     - Exact rational instance at β = 4/5 (γ = 5/3, L' = 15) where naive equal-t snapshot
+       tests report `|Δt| > d_snap` while the 1+1D null ray arrives at `τ' = L' > 0`.
 -/
 
 namespace Nexus.Chronology
