@@ -46,6 +46,13 @@ def itinerary : {i j : M} → N.Route i j → ℝ → ℝ → Prop
   | _, j, .last e _, t, s => N.legTimelike e j t s
   | _, _, .cons e (j := m) tail, t, s => ∃ r, N.legTimelike e m t r ∧ itinerary tail r s
 
+/-- Causal scheduling allows waiting and admits the null boundary itself. -/
+def causalItinerary : {i j : M} → N.Route i j → ℝ → ℝ → Prop
+  | _, j, .last e _, t, s =>
+    Causal ((N.line (N.dst e)).event (N.throat e t)) ((N.line j).event s)
+  | _, _, .cons e (j := m) tail, t, s => ∃ r,
+    Causal ((N.line (N.dst e)).event (N.throat e t)) ((N.line m).event r) ∧ causalItinerary tail r s
+
 theorem regular (r : N.Route i j) : Continuous r.earliest ∧ StrictMono r.earliest := by
   induction r with
   | last e j => exact N.step_regular e j
@@ -66,6 +73,18 @@ theorem itinerary_iff (r : N.Route i j) (t s : ℝ) : r.itinerary t s ↔ r.earl
         (tail.regular.1.continuousAt.eventually_lt continuousAt_const hs).exists_Ioo_subset
       obtain ⟨b, hb, hb'⟩ := exists_between hhi
       exact ⟨b, hb, hsub ⟨hlo.trans hb, hb'⟩⟩
+
+theorem causal_itinerary_iff (r : N.Route i j) (t s : ℝ) :
+    r.causalItinerary t s ↔ r.earliest t ≤ s := by
+  induction r generalizing t s with
+  | last e j => exact (N.line j).causal_iff ..
+  | @cons e m k tail ih =>
+    change (∃ b, Causal _ _ ∧ tail.causalItinerary b s) ↔ tail.earliest (N.step e m t) ≤ s
+    simp only [Worldline.causal_iff, ih]
+    constructor
+    · rintro ⟨b, hb, hs⟩
+      exact (tail.regular.2.monotone hb).trans hs
+    · exact fun h => ⟨_, le_rfl, h⟩
 
 theorem closed_timelike_iff (c : N.Route i i) (τ : ℝ) :
     c.earliest τ < τ ↔ c.itinerary τ τ := (c.itinerary_iff τ τ).symm
