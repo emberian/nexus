@@ -6,6 +6,7 @@ public import Nexus.Griefing
 public import Nexus.KinematicCycles
 public import Nexus.ProperTime
 public import Nexus.Bridge
+public import Nexus.Tolerance
 meta import Lean.Util.CollectAxioms
 
 @[expose] public section
@@ -188,6 +189,144 @@ theorem simple_cycle_witness :
   · obtain ⟨k, c, σ, hn, _, hc⟩ := doubleLap.exists_simple_timelike h
     exact ⟨k, c, σ, hn, by simpa using c.simple_length_le hn, hc⟩
 
+/-- Three trunks on a line: `i–i'` from 0 to 10, `j–j'` around its far end,
+`k–k'` around its near end. -/
+inductive Six | i | i' | j | j' | k | k'
+  deriving DecidableEq
+
+instance : Fintype Six :=
+  ⟨{.i, .i', .j, .j', .k, .k'}, by intro a; cases a <;> simp⟩
+
+def sixPos : Six → ℝ
+  | .i => 0 | .i' => 10 | .j => 9 | .j' => 11 | .k => -1 | .k' => 1
+
+def sixMate : Six → Six
+  | .i => .i' | .i' => .i | .j => .j' | .j' => .j | .k => .k' | .k' => .k
+
+def sixInd : Six → ℝ
+  | .i => 0 | .i' => 1 | .j => 1 | .j' => 1 | .k => 0 | .k' => 0
+
+/-- Tolerance `e` on the long trunk and `f` on the trunk `j–j'`. -/
+def sixTol (e f : ℝ) : Six → ℝ
+  | .i => e | .i' => e | .j => f | .j' => f | _ => 0
+
+def six : StationaryNetwork Six ℝ where
+  site := sixPos
+  distinct := by
+    intro a b h
+    cases a <;> cases b <;> first | rfl | (norm_num [sixPos] at h)
+  mate := sixMate
+  reciprocal := by intro a; cases a <;> rfl
+  disjoint := by intro a; cases a <;> decide
+  shift := fun _ => 0
+  reverse_shift := by intro; simp
+
+theorem six_safe (δ : Six → ℝ) (hδ : ∀ a, δ (six.mate a) = -δ a)
+    (hb : ∀ a, |δ a| ≤ sixTol 5 0 a) :
+    ∀ c, (six.withShift δ hδ).Reduced c → 0 < (six.withShift δ hδ).weight c := by
+  have hi : |δ .i| ≤ 5 := hb .i
+  have hi' : δ .i' = -δ .i := hδ .i
+  have hj : δ .j = 0 := abs_nonpos_iff.1 (hb .j)
+  have hj' : δ .j' = 0 := abs_nonpos_iff.1 (hb .j')
+  have hk : δ .k = 0 := abs_nonpos_iff.1 (hb .k)
+  have hk' : δ .k' = 0 := abs_nonpos_iff.1 (hb .k')
+  have hp : (six.withShift δ hδ).Potential (5/8) (fun a => δ .i * sixInd a) := by
+    refine ⟨fun a => ?_, fun a b => ?_⟩
+    · cases a <;>
+        simp [StationaryNetwork.withShift, six, sixMate, sixInd, hi', hj, hj', hk, hk']
+    · have hind : |sixInd b - sixInd a| ≤ (1/8) * dist (sixPos a) (sixPos b) := by
+        cases a <;> cases b <;> norm_num [sixInd, sixPos, Real.dist_eq]
+      change |δ .i * sixInd b - δ .i * sixInd a| ≤ 5/8 * dist (sixPos a) (sixPos b)
+      rw [← mul_sub, abs_mul]
+      have := mul_le_mul_of_nonneg_right hi (abs_nonneg (sixInd b - sixInd a))
+      linarith
+  exact fun c hc => (six.withShift δ hδ).soundness (by norm_num) hp c hc
+
+/-- Enter `i`, then `j`, then `i'`, then `k`: no mouth twice, the long trunk
+in both directions. -/
+def sixCycle : StationaryNetwork.Cycle Six := (.i, [.k, .i', .j])
+
+/-- The box of half-width 5 on the long trunk is safe, so the criterion over
+cycles using each trunk at most once holds. Counting tolerances over all
+cycles with distinct entry mouths would reject it: `sixCycle` has perimeter 4
+and tolerance sum 10. -/
+theorem tolerance_mutation :
+    (∀ (δ : Six → ℝ) (hδ : ∀ a, δ (six.mate a) = -δ a), (∀ a, |δ a| ≤ sixTol 5 0 a) →
+      ∀ c, (six.withShift δ hδ).Reduced c → 0 < (six.withShift δ hδ).weight c) ∧
+    (∀ c, six.Reduced c → six.TrunkSimple c →
+      ((StationaryNetwork.entries c).map (sixTol 5 0)).sum < six.perimeter c) ∧
+    six.Reduced sixCycle ∧ StationaryNetwork.Simple sixCycle ∧ ¬ six.TrunkSimple sixCycle ∧
+    six.perimeter sixCycle < ((StationaryNetwork.entries sixCycle).map (sixTol 5 0)).sum := by
+  have hε : ∀ a, 0 ≤ sixTol 5 0 a := by intro a; cases a <;> norm_num [sixTol]
+  have hsym : ∀ a, sixTol 5 0 (six.mate a) = sixTol 5 0 a := by intro a; cases a <;> rfl
+  refine ⟨six_safe, (six.robust_iff _ hε hsym).1 six_safe, ?_, ?_, ?_, ?_⟩
+  · simp [StationaryNetwork.Reduced, sixCycle, Walk.valid, StationaryNetwork.reduced, six, sixMate]
+  · simp [StationaryNetwork.Simple, sixCycle]
+  · simp [StationaryNetwork.TrunkSimple, StationaryNetwork.entries, sixCycle, six, sixMate]
+  · norm_num [StationaryNetwork.perimeter, StationaryNetwork.integral, Walk.cost,
+      StationaryNetwork.exterior, StationaryNetwork.entries, sixCycle, six, sixPos, sixMate,
+      sixTol, Real.dist_eq]
+
+/-- With tolerances 9 and 1 the two-trunk cycle `i`, `j'` is tight, and the box
+is not safe. -/
+theorem tolerance_tight :
+    six.Reduced (.i, [.j']) ∧ six.TrunkSimple (.i, [.j']) ∧
+    ((StationaryNetwork.entries (Six.i, [Six.j'])).map (sixTol 9 1)).sum =
+      six.perimeter (.i, [.j']) ∧
+    ¬ ∀ (δ : Six → ℝ) (hδ : ∀ a, δ (six.mate a) = -δ a), (∀ a, |δ a| ≤ sixTol 9 1 a) →
+      ∀ c, (six.withShift δ hδ).Reduced c → 0 < (six.withShift δ hδ).weight c := by
+  have hε : ∀ a, 0 ≤ sixTol 9 1 a := by intro a; cases a <;> norm_num [sixTol]
+  have hsym : ∀ a, sixTol 9 1 (six.mate a) = sixTol 9 1 a := by intro a; cases a <;> rfl
+  have hr : six.Reduced (.i, [.j']) := by
+    simp [StationaryNetwork.Reduced, Walk.valid, StationaryNetwork.reduced, six, sixMate]
+  have ht : six.TrunkSimple (.i, [.j']) := by
+    simp [StationaryNetwork.TrunkSimple, StationaryNetwork.entries, six, sixMate]
+  have he : ((StationaryNetwork.entries (Six.i, [Six.j'])).map (sixTol 9 1)).sum =
+      six.perimeter (.i, [.j']) := by
+    norm_num [StationaryNetwork.perimeter, StationaryNetwork.integral, Walk.cost,
+      StationaryNetwork.exterior, StationaryNetwork.entries, six, sixPos, sixMate,
+      sixTol, Real.dist_eq]
+  refine ⟨hr, ht, he, fun h => ?_⟩
+  have hlt := (six.robust_iff _ hε hsym).1 h (.i, [.j']) hr ht
+  rw [he] at hlt
+  exact lt_irrefl _ hlt
+
+theorem pair_ne_two (i : Bool) : (pair (1/2)).site i ≠ 2 := by
+  cases i <;> norm_num [pair, point]
+
+theorem pair_ne_three (i : Bool) : (pair (1/2)).site i ≠ 3 := by
+  cases i <;> norm_num [pair, point]
+
+theorem two_ne_three : (2:ℝ) ≠ 3 := by norm_num
+
+/-- A link from 2 to 3 beside the safe pair: shift `1/2` is admissible, shift
+`1` is not. -/
+theorem link_window :
+    (∀ c ∈ ((pair (1/2)).addLink 2 3 (1/2) pair_ne_two pair_ne_three two_ne_three).simpleCycles,
+      0 < ((pair (1/2)).addLink 2 3 (1/2) pair_ne_two pair_ne_three two_ne_three).weight c) ∧
+    ¬ (∀ c ∈ ((pair (1/2)).addLink 2 3 1 pair_ne_two pair_ne_three two_ne_three).simpleCycles,
+      0 < ((pair (1/2)).addLink 2 3 1 pair_ne_two pair_ne_three two_ne_three).weight c) := by
+  constructor
+  · rw [StationaryNetwork.addLink_admissible_iff]
+    refine ⟨⟨1/2, by norm_num⟩, fun x => x/2, ?_, ?_, ?_, ?_⟩
+    · exact NNReal.coe_lt_coe.1 (by rw [NNReal.coe_one]; change (1/2:ℝ) < 1; norm_num)
+    · apply LipschitzWith.of_dist_le_mul
+      intro x y
+      rw [Real.dist_eq, Real.dist_eq]
+      have h : |x/2 - y/2| = 1/2 * |x - y| := by
+        rw [← sub_div, abs_div, abs_of_pos (by norm_num : (0:ℝ) < 2)]
+        ring
+      exact h.le
+    · intro i
+      cases i <;> norm_num [pair, point]
+    · norm_num
+  · intro h
+    obtain ⟨k, Ψ, hk, hΨ, -, hz⟩ := (StationaryNetwork.addLink_admissible_iff _ _ _ _ _ _ _).1 h
+    have hd := hΨ.dist_le_mul 3 2
+    rw [Real.dist_eq, Real.dist_eq, hz] at hd
+    norm_num at hd
+    exact absurd hk (not_lt.2 hd)
+
 theorem moving_and_pruning_witness :
     (lap (-2)).itinerary 0 0 ∧ ∀ t ∈ Set.Icc (0:ℝ) (1/2), t < (lap 0).earliest t := by
   constructor
@@ -270,6 +409,12 @@ run_cmd do
 #print axioms Nexus.Verify.reduced_route_mutation
 #print axioms Nexus.Verify.strict_route_mutation
 #print axioms Nexus.Verify.simple_cycle_witness
+#print axioms Nexus.StationaryNetwork.robust_iff
+#print axioms Nexus.StationaryNetwork.addLink_admissible_iff
+#print axioms Nexus.StationaryNetwork.link_pins
+#print axioms Nexus.Verify.tolerance_mutation
+#print axioms Nexus.Verify.tolerance_tight
+#print axioms Nexus.Verify.link_window
 #print axioms Nexus.Kinematics.getchell_timelike
 #print axioms Nexus.Kinematics.comoving_no_ctc
 #print axioms Nexus.Kinematics.getchell_B
