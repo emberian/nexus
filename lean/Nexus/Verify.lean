@@ -275,6 +275,8 @@ run_cmd do
 #print axioms Nexus.Kinematics.getchell_B
 #print axioms Nexus.Kinematics.boosted_arrival
 #print axioms Nexus.Kinematics.snapshot_thresholds
+#print axioms Nexus.Galaxy.simultaneous_iff
+#print axioms Nexus.Galaxy.boost_shift
 #print axioms Nexus.Galaxy.midpoint_triangle
 #print axioms Nexus.Galaxy.three_star_loop
 #print axioms Nexus.Galaxy.midpoint_calibration_bound

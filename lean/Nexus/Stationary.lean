@@ -3,6 +3,17 @@ public import Nexus.ShortestPath
 public import Mathlib.Topology.MetricSpace.Lipschitz
 public import Mathlib.Tactic.Ring
 
+/-!
+# Stationary networks: cycle sums and potentials
+
+Stripped of names this is the easy half of the potential theorem for difference
+constraints: a vertex potential that matches each throat shift and is `k`-Lipschitz
+between sites with `k < 1` bounds every reduced cycle sum below by a positive
+number (`soundness`), and McShane–Whitney extension (`LipschitzOnWith.extend_real`)
+extends it to the ambient metric space (`global_foliation`). The cycle sums here
+are combinatorial; `Nexus.Bridge` identifies them with return maps of routes.
+-/
+
 @[expose] public section
 namespace Nexus
 open scoped NNReal

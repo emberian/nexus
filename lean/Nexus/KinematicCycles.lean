@@ -3,6 +3,14 @@ public import Nexus.Kinematics
 public import Nexus.Itinerary
 public import Mathlib.Algebra.Order.GroupWithZero.OrderIso
 
+/-!
+# The kinematic instances as moving networks
+
+`getchell_timelike` runs the `getchell_B` tree through `MovingNetwork.Route`, so
+the negative cycle sum is a closed timelike itinerary in the sense of
+`Nexus.Itinerary`. `comoving_no_ctc` shows a boosted zero-offset pair has none.
+-/
+
 @[expose] public section
 namespace Nexus.Kinematics
 

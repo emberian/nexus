@@ -1,6 +1,20 @@
 module
 public import Nexus.Stationary
 
+/-!
+# The critical ratio and the converse potential theorem
+
+The converse half of the potential theorem for difference constraints, with a
+ratio parameter: `critical` is the maximum of `-jump / perimeter` over reduced
+simple cycles (a maximum cycle ratio), and shortest simple-path labels at that
+ratio give a potential (`critical_potential`). Hence positivity of all reduced
+cycle sums, of the reduced simple ones, `critical < 1`, and existence of a
+Lipschitz-(<1) time function preserved by the throats are equivalent
+(`critical_lt_one_iff`, `all_cycles_iff_simple`, `critical_lt_one_iff_foliation`).
+The reduction to reduced cycles on a reciprocal matching is the part that is not
+in a textbook.
+-/
+
 @[expose] public section
 namespace Nexus.StationaryNetwork
 open scoped NNReal

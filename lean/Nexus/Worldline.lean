@@ -4,6 +4,17 @@ public import Mathlib.Topology.MetricSpace.Lipschitz
 public import Mathlib.Topology.Order.IntermediateValue
 public import Mathlib.Tactic.Linarith
 
+/-!
+# Earliest light-cone arrival on a subluminal worldline
+
+A worldline is a `speed`-Lipschitz curve in `ℝ³` with `speed < 1` and an increasing
+reparametrization. Stripped of names: for a Lipschitz-(<1) curve `x`, the function
+`t ↦ t - t₀ - dist x₀ (x t)` is continuous and strictly increasing, so it has a unique
+zero (intermediate value theorem), and that zero is the least parameter causally
+after `(t₀, x₀)`. `causal_iff`, `timelike_iff` and `transfer_regular` are the facts
+used downstream.
+-/
+
 @[expose] public section
 namespace Nexus
 open scoped NNReal

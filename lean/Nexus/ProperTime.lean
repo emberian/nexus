@@ -2,6 +2,14 @@ module
 public import Nexus.Worldline
 public import Mathlib.Analysis.Calculus.MeanValue
 
+/-!
+# Proper-time bounds and the inertial arrival formula
+
+`proper_gap_growth` is a mean-value estimate for a unit-normalized four-velocity
+with bounded speed. `inertial_arrival` is the future root of the null quadratic
+for a straight worldline. Neither is used by the network theorems.
+-/
+
 @[expose] public section
 namespace Nexus.Worldline
 open scoped RealInnerProductSpace
