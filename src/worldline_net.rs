@@ -75,6 +75,19 @@ impl PiecewiseWorldline {
         Some(seg.ray.event_at(tau - seg.tau_start))
     }
 
+    /// Instantaneous 4-velocity `(gamma, vel)` on the segment active at proper time `tau`.
+    pub fn velocity_at(&self, tau: f64) -> Option<(f64, Vec3)> {
+        if tau < self.tau_min() || tau > self.tau_max() {
+            return None;
+        }
+        let idx = self
+            .segments
+            .partition_point(|s| s.tau_end < tau)
+            .min(self.segments.len() - 1);
+        let seg = &self.segments[idx];
+        Some((seg.ray.gamma, seg.ray.vel))
+    }
+
     /// Exact earliest causal arrival proper time `T_u(src) ∈ [tau_min, tau_max]`:
     /// `inf { τ' ∈ [tau_min, tau_max] : t_u(τ') - src.t >= ‖x_u(τ') - src.x‖ }`.
     pub fn earliest_causal_arrival(&self, src: Event4) -> Option<f64> {

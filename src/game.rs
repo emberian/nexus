@@ -377,7 +377,12 @@ impl SpacetimeBattle {
                 let Some(ref col) = src_g.collapse else {
                     continue;
                 };
-                for det_ev in [col.event_a, col.event_b] {
+                let tau_a_col = col.collapse_tau.clamp(src_g.mouth_a.tau_min(), src_g.mouth_a.tau_max());
+                let tau_b_col = (col.collapse_tau + src_g.proper_offset_a_to_b)
+                    .clamp(src_g.mouth_b.tau_min(), src_g.mouth_b.tau_max());
+                let u_a = src_g.mouth_a.velocity_at(tau_a_col).unwrap_or((1.0, Vec3::ZERO));
+                let u_b = src_g.mouth_b.velocity_at(tau_b_col).unwrap_or((1.0, Vec3::ZERO));
+                for (det_ev, (gamma_src, vel_src)) in [(col.event_a, u_a), (col.event_b, u_b)] {
                     for dst_g in &self.gates {
                         if dst_g.collapse.is_some() || dst_g.id == src_g.id {
                             continue;
@@ -387,12 +392,14 @@ impl SpacetimeBattle {
                         let kill_r =
                             0.5 * r_j * ((0.70 * src_g.mass_kg) / (sigma_j * dst_g.mass_kg)).sqrt();
 
-                        // Check blast shell arrival on `dst_g.mouth_a` and `dst_g.mouth_b` at speed c!
+                        // Check blast shell arrival on `dst_g.mouth_a` and `dst_g.mouth_b` at speed c,
+                        // measuring radial distance via the Lorentz scalar `-η(u_src, hit_ev - det_ev)`
+                        // (the shell radius in the collapsing mouth's instantaneous rest frame):
                         if let Some(tau_hit_a) = dst_g.mouth_a.earliest_causal_arrival(det_ev) {
                             if tau_hit_a <= self.planning_tau_horizon {
                                 if let Some(hit_ev) = dst_g.mouth_a.event_at(tau_hit_a) {
-                                    // Spatial distance in `dst_g.mouth_a`'s rest / evaluation frame at impact:
-                                    let sep = hit_ev.t - det_ev.t; // null ray distance `c Δt = ‖Δx‖`
+                                    let delta = hit_ev.sub(det_ev);
+                                    let sep = gamma_src * (delta.t - vel_src.dot(delta.x));
                                     if sep <= kill_r {
                                         let replace = earliest_cascade
                                             .as_ref()
@@ -419,7 +426,8 @@ impl SpacetimeBattle {
                                 && tau_a_equiv <= self.planning_tau_horizon
                             {
                                 if let Some(hit_ev) = dst_g.mouth_b.event_at(tau_hit_b) {
-                                    let sep = hit_ev.t - det_ev.t;
+                                    let delta = hit_ev.sub(det_ev);
+                                    let sep = gamma_src * (delta.t - vel_src.dot(delta.x));
                                     if sep <= kill_r {
                                         let replace = earliest_cascade
                                             .as_ref()
@@ -937,9 +945,11 @@ pub fn scenario_yard_cascade_vs_comm_shell(use_comm_gauges: bool) -> SpacetimeBa
         ),
     );
 
-    // Three neighboring gates parked 500 AU, 900 AU, and 2,500 AU (> 900 + 1,368 = 2,268 AU so it
-    // survives even the second-hop cascade from the 900 AU gate!) away from Trig_A:
-    for (idx, dist_au) in [500.0, 900.0, 2_500.0].into_iter().enumerate() {
+    // Three neighboring gates parked 500 AU, 900 AU, and 2,000 AU away from Trig_A:
+    // Notice 2,000 AU > 1,367.94 AU (outside Trig_A's primary kill sphere), YET the 900 AU gate's
+    // secondary detonation sits only 2,000 - 900 = 1,100 AU < 1,367.94 AU from the 2,000 AU gate,
+    // so a physical second-hop cascade destroys all four traversable gates!
+    for (idx, dist_au) in [500.0, 900.0, 2_000.0].into_iter().enumerate() {
         let x_ly = dist_au / AU_PER_LY;
         battle.add_gate(
             format!("YardGate-{}", idx + 1),
@@ -1042,13 +1052,28 @@ mod tests {
     #[test]
     fn traversable_yard_chains_within_1368_au_while_comm_gauges_do_not_chain() {
         let yard = scenario_yard_cascade_vs_comm_shell(false);
-        // Trigger (0), 500 AU (1), and 900 AU (2) all < 1,368 AU collapse; 2,000 AU (3) > 1,368 AU survives!
+        // Trigger (0) collapses at τ=0; 500 AU (1) and 900 AU (2) collapse on the primary shell
+        // (< 1,367.94 AU); and 2,000 AU (3) collapses on the second-hop shell from 900 AU
+        // (2,000 - 900 = 1,100 AU < 1,367.94 AU)!
         assert!(yard.gates[0].collapse.is_some());
         assert!(yard.gates[1].collapse.is_some());
         assert!(yard.gates[2].collapse.is_some());
-        assert!(yard.gates[3].collapse.is_none());
+        assert!(yard.gates[3].collapse.is_some());
 
-        // Comm-gauge shell at identical 500 AU / 900 AU spacing: ONLY Trigger (0) dies!
+        // Verify exact Lorentz boost invariance of the multi-hop radiation cascade across all 4 gates!
+        let w = Vec3::new(-0.55, 0.35, -0.20);
+        let mut yard_boosted = yard.boost_history(w);
+        yard_boosted.adjudicate_history();
+        for gid in 0..4 {
+            let t_orig = yard.gates[gid].collapse.as_ref().unwrap().collapse_tau;
+            let t_boost = yard_boosted.gates[gid].collapse.as_ref().unwrap().collapse_tau;
+            assert!(
+                (t_orig - t_boost).abs() < 1e-6,
+                "gate {gid} boost mismatch: {t_orig} vs {t_boost}"
+            );
+        }
+
+        // Comm-gauge shell at identical 500 AU / 900 AU / 2,000 AU spacing: ONLY Trigger (0) dies!
         let comm_shell = scenario_yard_cascade_vs_comm_shell(true);
         assert!(comm_shell.gates[0].collapse.is_some());
         assert!(comm_shell.gates[1].collapse.is_none());

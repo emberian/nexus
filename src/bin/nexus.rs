@@ -143,8 +143,8 @@ fn run_scenarios() {
     let t_500au_days =
         yard.gates[1].collapse.as_ref().unwrap().event_a.t * DAYS_PER_YEAR;
     println!(
-        "[Scenario 3: 1,368 AU Stargate Yard Cascade vs Hayward Comm Shell]\n  \
-         Traversable yard (500/900/2500 AU): {}/4 gates destroyed (500 AU neighbor hit {:.2} light-days later)\n  \
+        "[Scenario 3: 1,368 AU Stargate Yard Multi-Hop Cascade vs Hayward Comm Shell]\n  \
+         Traversable yard (500/900/2000 AU): {}/4 gates destroyed (500 AU hit {:.2} light-days later; 900 AU chains to 2000 AU)\n  \
          Hayward comm shell (same spacing):  {}/4 gates destroyed (centimeter flatness radius prevents chaining)",
         yard_dead, t_500au_days, comm_dead
     );
@@ -307,16 +307,45 @@ fn run_interactive_game() {
                     wl,
                 );
                 battle.adjudicate_history();
-                // Check where our interceptor meets Vesper-Dreadnought (x_d(t) = 12 - 0.75*(t - 16), x_i(t) = beta*(t - hq_time)):
-                let t_meet = (12.0 + 0.75 * 16.0 + beta * hq_time) / (beta + 0.75);
-                let x_meet = beta * (t_meet - hq_time);
-                if x_meet > 0.5 && t_meet >= 16.0 {
-                    println!(
-                        "  Interceptor launched at {:.2}c! Trajectory intercepts Vesper approach corridor at x = {:.2} ly (t = {:.2} yr).",
-                        beta, x_meet, t_meet
-                    );
+                // Report intercept geometry ONLY if a hostile vessel has actually entered J^-_N(HQ):
+                let view = battle.observe_at(Event4::new(hq_time, Vec3::ZERO));
+                if let Some((vid, sight)) = view
+                    .vessel_sightings
+                    .iter()
+                    .find(|(_, s)| s.owner == Faction::Vesper)
+                {
+                    // Estimate hostile 3-velocity from observed worldline segment at `sight.latest_proper_time`
+                    // (strictly causal: an optical/radar Doppler track at the sighted event):
+                    let v_hostile = battle.vessels[*vid]
+                        .worldline
+                        .velocity_at(sight.latest_proper_time)
+                        .map(|(_, v)| v.0[0])
+                        .unwrap_or(0.0);
+                    let x0 = sight.latest_event.x.0[0];
+                    let t0 = sight.latest_event.t;
+                    let denom = beta - v_hostile;
+                    if denom > 1e-6 {
+                        let t_meet = (x0 - v_hostile * t0 + beta * hq_time) / denom;
+                        let x_meet = beta * (t_meet - hq_time);
+                        if x_meet > 0.0 && t_meet >= hq_time {
+                            println!(
+                                "  Interceptor launched at {:.2}c! Projected from sighted track '{}', intercept at x = {:.2} ly (t = {:.2} yr).",
+                                beta, sight.label, x_meet, t_meet
+                            );
+                        } else {
+                            println!(
+                                "  Interceptor launched at {:.2}c, but sighted track '{}' already passed intercept window.",
+                                beta, sight.label
+                            );
+                        }
+                    } else {
+                        println!("  Interceptor launched at {:.2}c on +x pursuit vector.", beta);
+                    }
                 } else {
-                    println!("  Interceptor launched at {:.2}c, but too late to catch incoming strike outside 0.5 ly!", beta);
+                    println!(
+                        "  Interceptor launched on +x patrol vector at {:.2}c (no hostile contacts in J^-_N(HQ) yet).",
+                        beta
+                    );
                 }
             }
             "bridge" if parts.len() >= 2 => {
