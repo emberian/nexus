@@ -1,0 +1,42 @@
+cohort B: 126 stars, outermost 5729.10 ly, fastest 388.59 km/s, hop 0.021852885 yr
+== fixed-latency routers, every forge zeroes in its own frame, epoch 0 ==
+  source-star rest, 1,382 AU/c: triangles violating 268465 of 325500; max |holonomy| 12.36724 yr
+    first closed timelike walk at m = 13 relays (radius 194.60 ly), prefix 12 safe: True; shortest violating simple cycle has 4 links (0, 10, 11, 12) returning -0.001023 yr
+  pair-mean velocity, 1,382 AU/c: triangles violating 243658 of 325500; max |holonomy| 5.98388 yr
+    first closed timelike walk at m = 15 relays (radius 231.48 ly), prefix 14 safe: True; shortest violating simple cycle has 4 links (10, 11, 13, 14) returning -0.001808 yr
+  source-star rest, 0.09 yr: triangles violating 159068 of 325500; max |holonomy| 12.36724 yr
+    first closed timelike walk at m = 26 relays (radius 550.94 ly), prefix 25 safe: True; shortest violating simple cycle has 3 links (11, 14, 25) returning -0.026708 yr
+  pair-mean velocity, 0.09 yr: triangles violating 109887 of 325500; max |holonomy| 5.98388 yr
+    first closed timelike walk at m = 37 relays (radius 893.58 ly), prefix 36 safe: True; shortest violating simple cycle has 4 links (11, 31, 14, 36) returning -0.033019 yr
+== physical 125-port golden-spiral shells of radius 0.09 ly ==
+  source-star rest: first closed timelike walk at m = 21 relays ; shortest violating simple cycle 4 links (6, 20, 14, 15) returning -0.021694 yr; triangles violating 129416
+  pair-mean velocity: first closed timelike walk at m = 26 relays ; shortest violating simple cycle 4 links (11, 17, 14, 25) returning -0.012304 yr; triangles violating 81176
+== calibration tolerance about the heliocentric epoch-0 leaf ==
+  [1,382 AU/c router]
+    shared-forge triangle limit (first order): 0.869493 km/s on (119, 123, 124)
+    independent per-trunk: best 4-link circuit (118, 121, 120, 125) fails at 0.60144487 km/s (best triangle, first order: 0.699737 km/s)
+    potentials on all 15750 arrival states exist at 0.60144481 km/s: True (3 sweeps) => no reduced closed walk of any length fails below that
+    and at 0.60144493 km/s potentials diverge: True (7 sweeps)
+    shared-forge lower bound valid for every length (turn-pairing relaxation): 0.69084966 km/s
+    shared-forge best failing circuit found by 120 random-restart local searches: 9 links [120, 121, 122, 123, 124, 125, 118, 114, 113], fails at 0.69997340 km/s (first order 0.69997340)
+    circuit reported by the Rust engine [125, 124, 123, 122, 121, 120, 113, 114, 115, 116, 118]: fails at 0.69604014 km/s (first order 0.69604014)
+  [0.09 ly shells]
+    shared-forge triangle limit (first order): 1.197489 km/s on (121, 124, 125)
+    independent per-trunk: best 4-link circuit (117, 125, 122, 123) fails at 0.78862905 km/s (best triangle, first order: 0.915893 km/s)
+    potentials on all 15750 arrival states exist at 0.78862898 km/s: True (7 sweeps) => no reduced closed walk of any length fails below that
+    and at 0.78862913 km/s potentials diverge: True (7 sweeps)
+    shared-forge lower bound valid for every length (turn-pairing relaxation): 0.99650252 km/s
+    shared-forge best failing circuit found by 120 random-restart local searches: 9 links [118, 121, 124, 125, 122, 119, 113, 110, 107], fails at 1.01313886 km/s (first order 1.01313886)
+    circuit reported by the Rust engine [121, 118, 112, 109, 120, 123, 124, 125, 122]: fails at 0.99650252 km/s (first order 0.99650252)
+== deployment to the moving ports at T = 8,332 yr ==
+  chords: min 5.310372 ly, max 11302.140082 ly (28500-89596)
+  prepositioned-midpoint speed: 0.00031867c .. 0.67823692c
+  peak required cruise speed with a 0.90c seed from Vega: 0.68881968c on HIP 89596-HIP 40233 (optimised 139 candidate links; forge [-31.422  36.406 -45.482] ly from Vega, launch yr 73.547); headroom under 0.74c: 0.05118032
+  links whose midpoint-forge speed already fits the cap: 7808 of 7875; all 7875 fit after optimising: True
+  links with no feasible forge site anywhere on their chord: 67
+  links deliverable from a forge at Vega itself: 7875
+  prepositioned 4D volume (closed form pi E^3 (R+D)/(48 beta)): 2.278922e+12 .. 2.043368e+15 ly^3 yr
+  seeded 4D volume, longest chord HIP 28500-HIP 89596 (chord 11302.140 ly): Monte Carlo 4.8175e+10 +- 1.3e+08 ly^3 yr
+  seeded 4D volume, shortest chord HIP 32349-HIP 37279 (chord 5.310 ly): Monte Carlo 3.3787e+14 +- 3.2e+11 ly^3 yr
+  seeded 4D volume, speed-limiting link HIP 89596-HIP 40233 (chord 9865.334 ly): Monte Carlo 6.7431e+10 +- 5.5e+08 ly^3 yr
+  closest two ports on one shell: 0.02487959 ly = 1573.41 AU
