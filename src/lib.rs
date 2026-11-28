@@ -1,6 +1,7 @@
 pub mod chronodynamics;
 pub mod exact;
 pub mod fifo;
+pub mod galaxy;
 pub mod game;
 pub mod griefing;
 pub mod nexus_canon;

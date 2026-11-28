@@ -1,13 +1,28 @@
 //! Constructive Orion's Arm 126-Super-Relay Nexus Foliation & Linelayer Scheduler.
 //!
-//! Models the full 126-super-relay (`K_126`, 7,875 trunk wormholes) topology of the
-//! Traversable Nexus across a 12,000-light-year Terragen Sphere (`2268 A.T.` to `10600 A.T.`
-//! = 8,332 years), verifies sphere-packing & secular GR/kinematic drift bounds, quantifies
-//! why one-sided deployment fails while bilateral inner-forge deployment succeeds within
-//! 8,332 years at <= 0.74c, and verifies the resulting 7,875-link network is CTC-free.
+//! [`moving_trunk_schedule`] optimizes seeded deployment to moving stellar ports over
+//! the 8,332-year Wormhole Era. [`docked_trunk_network`] opens the resulting 7,875
+//! trunks on their common commissioning leaf. The older synthetic rings remain
+//! available for comparing one-sided deployment and stationary bilateral forging.
+//!
+//! ```
+//! use nexus::galaxy::{catalog, Cohort, MIN_MOUTH_HOP_LY};
+//! use nexus::nexus_canon::{docked_trunk_network, moving_trunk_schedule,
+//!     OA_MAX_LINELAYER_BETA, OA_WORMHOLE_ERA_YEARS};
+//! use nexus::spacetime::Vec3;
+//! let stars = catalog(Cohort::Terragen)?;
+//! let vega = stars.iter().find(|s| s.name == "Vega").unwrap().pos_ly;
+//! let links = moving_trunk_schedule(&stars, vega, Vec3::ZERO,
+//!     OA_WORMHOLE_ERA_YEARS, OA_MAX_LINELAYER_BETA, MIN_MOUTH_HOP_LY)?;
+//! let net = docked_trunk_network(&links, None)?;
+//! assert_eq!(net.num_wormholes, 7_875);
+//! # Ok::<(), String>(())
+//! ```
 
-use crate::spacetime::{linelayer_shift_per_ly, linelayer_speed_for_slope, Vec3, AU_PER_LY};
+use crate::galaxy::{port_star, Star};
+use crate::spacetime::{linelayer_shift_per_ly, linelayer_speed_for_slope, Event4, Vec3, AU_PER_LY};
 use crate::static_net::StaticNetwork;
+use crate::worldline_net::{PiecewiseWorldline, WorldlineNetwork};
 
 /// Maximum non-void linelayer cruise speed in Orion's Arm (`γ <= 1.5` -> ~0.74c).
 pub const OA_MAX_LINELAYER_BETA: f64 = 0.74;
@@ -15,6 +30,639 @@ pub const OA_MAX_LINELAYER_BETA: f64 = 0.74;
 pub const OA_WORMHOLE_ERA_YEARS: f64 = 10_600.0 - 2_268.0; // 8,332 yr
 /// FCC maximum sphere-packing density `π / (3 sqrt(2)) ≈ 0.74048049`.
 pub const FCC_PACKING_DENSITY: f64 = 0.740_480_489_693_061;
+
+/// Cruise speed of an unladen forge seed in the deployment model.
+pub const FORGE_SEED_BETA: f64 = 0.90;
+
+/// A link's two *moving port* positions on the common commissioning leaf,
+/// expressed in that leaf's rest frame about the seed departure event.
+#[derive(Clone, Debug)]
+pub struct MovingTrunkWindow {
+    pub u: usize,
+    pub v: usize,
+    pub endpoints_ly: [Vec3; 2],
+    /// Opening events and subsequent host velocities in catalogue coordinates.
+    pub docking_events: [Event4; 2],
+    pub host_velocities: [Vec3; 2],
+    pub chord_ly: f64,
+    pub era_yr: f64,
+    pub beta_cap: f64,
+    /// Best peak cruise speed, including travel of a seed from the common origin.
+    pub min_beta: f64,
+    pub speed_headroom: f64,
+    /// Position and earliest launch for the optimal seeded forge.
+    pub forge_pos_ly: Vec3,
+    pub launch_yr: f64,
+    /// Projection of the cap-feasible seeded set over *all* forge positions.
+    pub launch_window_yr: Option<(f64, f64)>,
+    /// Feasible chord fractions measured from u, including the seed's travel time.
+    pub chord_zone: Option<(f64, f64)>,
+    /// Lower bound on increase in proper age since docking for the exterior
+    /// transfer following either traversal, over another era of operations.
+    pub chronology_slack_yr: f64,
+}
+
+impl MovingTrunkWindow {
+    /// Sufficient *open* interval of admissible reciprocal offsets in proper
+    /// years after docking. All links may independently choose within their
+    /// intervals: each exterior hop gains more age than its preceding throat
+    /// can lose. Summing proves a positive margin for every reduced cycle.
+    pub fn proper_offset_window_yr(&self) -> (f64, f64) {
+        (-self.chronology_slack_yr, self.chronology_slack_yr)
+    }
+
+    /// Necessary and sufficient half-plane constraints on (fraction, launch time)
+    /// for a forge already present on the chord: 0 ≤ f ≤ 1, 0 ≤ t ≤ T,
+    /// f D ≤ β(T−t), (1−f)D ≤ β(T−t). Includes t=0 and the boundary.
+    pub fn prepositioned_chord_zone(&self, launch_yr: f64) -> Option<(f64, f64)> {
+        if !(0.0..=self.era_yr).contains(&launch_yr) {
+            return None;
+        }
+        let reach = self.beta_cap * (self.era_yr - launch_yr);
+        if 2.0 * reach < self.chord_ly {
+            return None;
+        }
+        if self.chord_ly == 0.0 {
+            return Some((0.0, 1.0));
+        }
+        let f = (reach / self.chord_ly).min(1.0);
+        Some((1.0 - f, f))
+    }
+
+    /// Chord position (ly) × launch time (yr), for a prepositioned forge.
+    pub fn prepositioned_chord_area_ly_yr(&self) -> f64 {
+        let d = self.chord_ly;
+        let excess = (2. * self.beta_cap * self.era_yr - d).max(0.);
+        // Triangular ramp of slice widths, then a rectangle once the full
+        // chord is accessible. This form avoids subtracting nearly equal areas.
+        let ramp = excess.min(d);
+        (ramp * ramp + 2. * d * (excess - d).max(0.)) / (4. * self.beta_cap)
+    }
+
+    /// Forge position (ly³) × launch time (yr), for a prepositioned forge.
+    pub fn prepositioned_spacetime_volume_ly3_yr(&self) -> f64 {
+        let reach = 2. * self.beta_cap * self.era_yr;
+        let excess = (reach - self.chord_ly).max(0.);
+        std::f64::consts::PI * excess.powi(3) * (reach + self.chord_ly) / (48. * self.beta_cap)
+    }
+
+    /// Forge position (ly³) × launch time (yr), with a seed from the origin.
+    /// Integrates exact disk intersections through both halves of the lens.
+    pub fn seeded_spacetime_volume_ly3_yr(&self) -> f64 {
+        let Some((early, late)) = self.launch_window_yr else {
+            return 0.;
+        };
+        if late <= early {
+            return 0.;
+        }
+        // Normalize all spacetime coordinates by T for quadrature.
+        let [a, b] = self.endpoints_ly.map(|p| p.scale(1. / self.era_yr));
+        let half = 0.5 * self.chord_ly / self.era_yr;
+        let axis = if half == 0. {
+            Vec3::new(1., 0., 0.)
+        } else {
+            self.endpoints_ly[1]
+                .sub(self.endpoints_ly[0])
+                .scale(1. / self.chord_ly)
+        };
+        let mid = a.add(b).scale(0.5);
+        let p = -mid.dot(axis); // seed's axial coordinate about the midpoint
+        let q = mid.add(axis.scale(p)).norm(); // perpendicular distance to axis
+        let beta = self.beta_cap;
+        let seed = FORGE_SEED_BETA;
+        let lo = early / self.era_yr;
+        let hi = late / self.era_yr;
+        let mut cuts = vec![lo, hi];
+        // Times at which either pair of spherical boundaries first/last meets.
+        for l in [a.norm(), b.norm()] {
+            for t in [
+                (l - beta) / (seed - beta),
+                (beta - l) / (seed + beta),
+                (beta + l) / (seed + beta),
+            ] {
+                if t > lo && t < hi {
+                    cuts.push(t);
+                }
+            }
+        }
+        // The seed crosses the lens rim when (S²-p²-q²-r²)² = 4q²r²,
+        // r²=R²-half². Split at real roots before integrating in time.
+        let b2 = beta * beta;
+        let r0 = b2 - half * half;
+        let u = -p * p - q * q - r0;
+        let v = 2. * b2;
+        let w = seed * seed - b2;
+        let poly = [
+            u * u - 4. * q * q * r0,
+            2. * u * v + 8. * q * q * b2,
+            v * v + 2. * u * w - 4. * q * q * b2,
+            2. * v * w,
+            w * w,
+        ];
+        cuts.extend(polynomial_roots(&poly, lo, hi));
+        cuts.sort_by(f64::total_cmp);
+        let volume = |t| {
+            let r = beta * (1. - t);
+            let s = seed * t;
+            lens_half_slice(half, p, q, r, s) + lens_half_slice(half, -p, q, r, s)
+        };
+        cuts.windows(2)
+            .map(|t| integrate_smooth(&volume, t[0], t[1]))
+            .sum::<f64>()
+            * self.era_yr.powi(4)
+    }
+
+    /// Exact launch window at a specified stationary forge, including its seed.
+    /// The seed is dispatched at t'=0. A late launch waits at the forge.
+    pub fn launch_at_forge(&self, forge: Vec3) -> Option<(f64, f64)> {
+        let early = forge.norm() / FORGE_SEED_BETA;
+        let late = self.era_yr - self.longer_arm(forge) / self.beta_cap;
+        (early <= late).then_some((early, late))
+    }
+
+    fn longer_arm(&self, forge: Vec3) -> f64 {
+        self.endpoints_ly[0]
+            .dist(forge)
+            .max(self.endpoints_ly[1].dist(forge))
+    }
+
+    /// Explicit two-leg routes for an available forge and launch time in the
+    /// window. Both mouths fly at the same constant speed through the same
+    /// coordinate duration, accumulate equal proper times, and dock together.
+    /// Each turn is along the arm beyond its delivery point. An idealized
+    /// velocity change at a turn or docking has zero duration.
+    pub fn cruise_turns(&self, forge: Vec3, launch_yr: f64) -> Option<(f64, [Vec3; 2])> {
+        let (early, late) = self.launch_at_forge(forge)?;
+        if !(early..=late).contains(&launch_yr) || launch_yr >= self.era_yr {
+            return None;
+        }
+        let length = self.longer_arm(forge);
+        let turns = self.endpoints_ly.map(|end| {
+            let d = end.dist(forge);
+            let along = if d == 0.0 {
+                Vec3::new(1.0, 0.0, 0.0)
+            } else {
+                end.sub(forge).scale(1.0 / d)
+            };
+            end.add(along.scale(0.5 * (length - d)))
+        });
+        Some((length / (self.era_yr - launch_yr), turns))
+    }
+}
+
+// Isolate the simple real roots of a low-degree polynomial between consecutive
+// stationary points. An even-multiplicity contact cannot exchange regimes.
+fn polynomial_roots(c: &[f64], lo: f64, hi: f64) -> Vec<f64> {
+    if c.len() == 2 {
+        let x = -c[0] / c[1];
+        return if lo < x && x < hi {
+            vec![x]
+        } else {
+            Vec::new()
+        };
+    }
+    let derivative: Vec<_> = (1..c.len()).map(|i| i as f64 * c[i]).collect();
+    let mut boundaries = polynomial_roots(&derivative, lo, hi);
+    boundaries.insert(0, lo);
+    boundaries.push(hi);
+    let eval = |x: f64| c.iter().rev().fold(0_f64, |a, b| a.mul_add(x, *b));
+    let mut roots = Vec::new();
+    for pair in boundaries.windows(2) {
+        let (mut a, mut b) = (pair[0], pair[1]);
+        let fa = eval(a);
+        if fa == 0. {
+            roots.push(a);
+        }
+        if (fa < 0.) == (eval(b) < 0.) {
+            continue;
+        }
+        for _ in 0..52 {
+            let m = 0.5 * (a + b);
+            if (eval(m) < 0.) == (fa < 0.) {
+                a = m;
+            } else {
+                b = m;
+            }
+        }
+        roots.push(0.5 * (a + b));
+    }
+    roots
+}
+
+// Positive abscissas and weights of the 32-point Gauss–Legendre rule.
+const GAUSS32: [(f64, f64); 16] = [
+    (0.048307665687738324, 0.09654008851472785),
+    (0.1444719615827965, 0.09563872007927485),
+    (0.23928736225213706, 0.09384439908080454),
+    (0.33186860228212767, 0.0911738786957639),
+    (0.42135127613063533, 0.08765209300440374),
+    (0.5068999089322294, 0.08331192422694672),
+    (0.5877157572407623, 0.07819389578707044),
+    (0.6630442669302152, 0.07234579410884862),
+    (0.7321821187402897, 0.06582222277636195),
+    (0.7944837959679424, 0.05868409347853558),
+    (0.84936761373257, 0.050998059262376154),
+    (0.8963211557660521, 0.042835898022226704),
+    (0.9349060759377397, 0.03427386291302141),
+    (0.9647622555875064, 0.02539206530926214),
+    (0.9856115115452684, 0.01627439473090571),
+    (0.9972638618494816, 0.007018610009470136),
+];
+
+// t = lo+(hi-lo)u²(3-2u) smooths square roots at tangencies on either end.
+fn integrate_smooth(f: &impl Fn(f64) -> f64, lo: f64, hi: f64) -> f64 {
+    let width = hi - lo;
+    if width <= 0. {
+        return 0.;
+    }
+    let mut sum = 0.;
+    for (x, w) in GAUSS32 {
+        let u = 0.5 * (1. - x);
+        let y = width * u * u * (3. - 2. * u);
+        sum += w * 3. * u * (1. - u) * (f(lo + y) + f(hi - y));
+    }
+    sum * width
+}
+
+// Circular segment r²(θ−sin θ cos θ), with θ the half opening angle.
+fn circle_segment(r2: f64, height: f64, axial: f64) -> f64 {
+    let theta = height.atan2(axial);
+    if theta < 0.02 {
+        let t2 = theta * theta;
+        return r2 * theta * t2 * (2. / 3. + t2 * (-2. / 15. + t2 * (4. / 315. - t2 * 2. / 2835.)));
+    }
+    r2 * theta - height * axial
+}
+
+fn disk_overlap(r2: f64, s2: f64, q: f64) -> f64 {
+    let (r, s) = (r2.sqrt(), s2.sqrt());
+    if r + s <= q {
+        return 0.;
+    }
+    if (r - s).abs() >= q {
+        return std::f64::consts::PI * r2.min(s2);
+    }
+    let height =
+        (((r + s - q) * (r + s + q) * (q + r - s) * (q - r + s)).max(0.)).sqrt() / (2. * q);
+    let offset = (r - s) * (r + s) / q;
+    circle_segment(r2, height, 0.5 * (q + offset)) + circle_segment(s2, height, 0.5 * (q - offset))
+}
+
+// On the positive chord half the farther delivery ball is centered at -half.
+// Its overlap with the seed changes disk regime only at the axial extrema of
+// the circle where their sphere boundaries meet.
+fn lens_half_slice(half: f64, p: f64, q: f64, r: f64, s: f64) -> f64 {
+    let lo = 0_f64.max(p - s);
+    let hi = (r - half).min(p + s);
+    if hi <= lo {
+        return 0.;
+    }
+    let dz = p + half;
+    let l = dz.hypot(q);
+    if l >= r + s {
+        return 0.;
+    }
+    let mut cuts = [lo, hi, hi, hi];
+    if l > (r - s).abs() {
+        let axial = 0.5 * (l + (r - s) * (r + s) / l);
+        let radius =
+            (((r + s - l) * (r + s + l) * (l + r - s) * (l - r + s)).max(0.)).sqrt() / (2. * l);
+        let center = -half + axial * (dz / l);
+        let span = radius * (q / l);
+        cuts[1] = (center - span).clamp(lo, hi);
+        cuts[2] = (center + span).clamp(lo, hi);
+    }
+    let disks = |z: f64| {
+        let x = z + half;
+        let y = z - p;
+        (((r - x) * (r + x)).max(0.), ((s - y) * (s + y)).max(0.))
+    };
+    let mut volume = 0.;
+    for ab in cuts.windows(2) {
+        let width = ab[1] - ab[0];
+        if width <= 0. {
+            continue;
+        }
+        let (rr, ss) = disks(0.5 * (ab[0] + ab[1]));
+        if rr.sqrt() + ss.sqrt() <= q {
+            continue;
+        }
+        if (rr.sqrt() - ss.sqrt()).abs() >= q {
+            // Containment over this interval: disk area is quadratic in z.
+            volume += std::f64::consts::PI * width * (rr.min(ss) - width * width / 12.);
+        } else {
+            volume += integrate_smooth(
+                &|z| {
+                    let (rr, ss) = disks(z);
+                    disk_overlap(rr, ss, q)
+                },
+                ab[0],
+                ab[1],
+            );
+        }
+    }
+    volume
+}
+
+struct DockedRelay {
+    center: Vec3,
+    ports: Vec<Vec3>,
+    /// Spatial part of four-velocity, dx'/dτ.
+    proper_velocity: Vec3,
+    gamma: f64,
+}
+
+/// Boost the entire worldline, then intersect with the commissioning slice.
+/// Boosting just a catalogue position would leave the event on the wrong slice.
+fn docked_relay(star: &Star, origin: Vec3, normal: Vec3, era: f64, degree: usize) -> DockedRelay {
+    let gamma = 1.0 / (1.0 - star.vel.norm_sq()).sqrt();
+    let four_vel = Event4::new(gamma, star.vel.scale(gamma)).boost(normal);
+    let vel = four_vel.x.scale(1.0 / four_vel.t);
+    let landing = |x: Vec3| {
+        let initial = Event4::new(0.0, x.sub(origin)).boost(normal);
+        initial.x.add(vel.scale(era - initial.t))
+    };
+    let ports = (0..degree)
+        .map(|slot| landing(port_star(star, slot, degree, 0.09).pos_ly))
+        .collect();
+    DockedRelay {
+        center: landing(star.pos_ly),
+        ports,
+        proper_velocity: four_vel.x,
+        gamma: four_vel.t,
+    }
+}
+
+/// Positive lower bound on the proper-age cost of any nontrivial exterior hop
+/// from each relay. At equal age a, two centers have spatial displacement
+/// r + a(w_j−w_i), with w=γv, and time difference a(γ_j−γ_i). Contracted
+/// port offsets have norm ≤ the rest radius. For a receiver with age increment
+/// h the light-cone inequality gives (γ_j+|w_j|)h ≥ |Δx(a)|−Δt(a).
+fn operational_slack(relays: &[DockedRelay], era: f64, min_hop: f64) -> Result<Vec<f64>, String> {
+    let mut slack = vec![f64::INFINITY; relays.len()];
+    for (i, relay) in relays.iter().enumerate() {
+        let receiver_rate = relay.gamma + relay.proper_velocity.norm();
+        for (k, &port) in relay.ports.iter().enumerate() {
+            for &other in &relay.ports[..k] {
+                let sep = port.dist(other);
+                // Separate at least min_hop in the host frame. Equal t' port
+                // positions contract along the host velocity; invert the ruler.
+                let dx = port.sub(other);
+                let rest_sep = sep.hypot(dx.dot(relay.proper_velocity));
+                if rest_sep < min_hop {
+                    return Err(format!(
+                        "relay {i}: port spacing {rest_sep} ly below {min_hop} ly"
+                    ));
+                }
+                slack[i] = slack[i].min(sep / receiver_rate);
+            }
+        }
+        for (j, other) in relays[..i].iter().enumerate() {
+            let dx = relay.center.sub(other.center);
+            let dw = relay.proper_velocity.sub(other.proper_velocity);
+            let closest = if dw.norm_sq() == 0.0 {
+                0.0
+            } else {
+                (-dx.dot(dw) / dw.norm_sq()).clamp(0.0, era)
+            };
+            let clearance = dx.add(dw.scale(closest)).norm()
+                - 2.0 * 0.09
+                - era * (relay.gamma - other.gamma).abs();
+            if clearance <= 0.0 {
+                return Err(format!(
+                    "relays {i},{j}: equal-age inter-relay clearance uncertified"
+                ));
+            }
+            slack[i] = slack[i].min(clearance / (other.gamma + other.proper_velocity.norm()));
+            slack[j] = slack[j].min(clearance / receiver_rate);
+        }
+    }
+    Ok(slack)
+}
+
+/// Minimize max(|F−A|, |F−B|)/(T−|F|/s), with seed velocity s. If this
+/// optimum is below s, moving toward the farther port improves any point off
+/// the perpendicular bisector (seed time worsens by at most ds/s). On the
+/// bisector, project onto the line from its midpoint toward the projected
+/// origin, reducing both distances. The residual one-dimensional ratio has
+/// convex numerator and positive concave denominator, hence a single minimum.
+fn best_seeded_forge(ends: [Vec3; 2], era: f64) -> Vec3 {
+    if ends[0].norm().max(ends[1].norm()) >= FORGE_SEED_BETA * era {
+        // No slower-than-seed mouth can reach the outer port. When the mouth
+        // itself is faster than a seed, direct travel from the origin is optimal.
+        return Vec3::ZERO;
+    }
+    let delta = ends[1].sub(ends[0]);
+    let chord = delta.norm();
+    if chord == 0.0 {
+        return ends[0];
+    }
+    let mid = ends[0].add(ends[1]).scale(0.5);
+    let n = delta.scale(1.0 / chord);
+    let h = mid.dot(n);
+    let toward_origin = n.scale(h).sub(mid);
+    let span = toward_origin.norm();
+    if span == 0.0 {
+        return mid;
+    }
+    let mut lo = 0.0;
+    let mut hi = span;
+    for _ in 0..60 {
+        let z = 0.5 * (lo + hi);
+        let seed_dist = h.hypot(span - z);
+        let arm = (0.5 * chord).hypot(z);
+        let remaining = era - seed_dist / FORGE_SEED_BETA;
+        // Sign of the derivative, multiplied by positive factors.
+        let derivative = z * remaining * FORGE_SEED_BETA * seed_dist - arm * arm * (span - z);
+        if remaining <= 0.0 || derivative < 0.0 {
+            lo = z;
+        } else {
+            hi = z;
+        }
+    }
+    mid.add(toward_origin.scale((0.5 * (lo + hi)) / span))
+}
+
+/// Distance from origin to the intersection of two equal closed balls. If a
+/// nearest point of one ball is inside the other, it is optimal. Otherwise the
+/// nearest feasible point lies on the circle where both boundaries meet.
+fn nearest_seed_distance(ends: [Vec3; 2], radius: f64) -> f64 {
+    if ends[0].norm().max(ends[1].norm()) <= radius {
+        return 0.0;
+    }
+    let delta = ends[1].sub(ends[0]);
+    let chord = delta.norm();
+    if 2.0 * radius < chord {
+        return f64::INFINITY;
+    }
+    if chord == 0.0 {
+        return (ends[0].norm() - radius).max(0.0);
+    }
+    for (i, &end) in ends.iter().enumerate() {
+        let d = end.norm();
+        if d > radius {
+            let nearest = end.scale(1.0 - radius / d);
+            if nearest.dist(ends[1 - i]) <= radius {
+                return nearest.norm();
+            }
+        }
+    }
+    let mid = ends[0].add(ends[1]).scale(0.5);
+    let axial = mid.dot(delta) / chord;
+    let lateral = mid.sub(delta.scale(axial / chord)).norm();
+    let circle = ((radius - 0.5 * chord) * (radius + 0.5 * chord)).sqrt();
+    axial.hypot(lateral - circle)
+}
+
+/// Endpoint of a closed convex feasible interval, bracketed by an exterior
+/// candidate and an interior witness. Return the interior side at roundoff.
+fn window_boundary(outside: f64, inside: f64, feasible: impl Fn(f64) -> bool) -> f64 {
+    if feasible(outside) {
+        return outside;
+    }
+    let (mut a, mut b) = (outside, inside);
+    for _ in 0..60 {
+        let m = 0.5 * (a + b);
+        if feasible(m) {
+            b = m;
+        } else {
+            a = m;
+        }
+    }
+    b
+}
+
+/// Compute every pair's delivery at the single commissioning time t'=era_yr in
+/// the inertial frame with catalogue velocity foliation_normal. The t'=0
+/// origin is (catalogue t=0, seed_origin_ly); all seed and cruise speeds are
+/// measured in this frame. For U and a gradient specified in U's frame use
+/// galaxy::foliation_normal. Times are Julian years, spatial units light-years.
+///
+/// Godtech seeds depart concurrently, with no fabricator throughput limit or
+/// construction latency. Compacted throats open only at commissioning. Matched
+/// cruise ages then allow *passive* equal-age identification for the following
+/// era: each link preserves age since docking, even though different pairs
+/// accumulated different ages in transit. The operational bound checks every
+/// exterior hop, including free flights between different stars. This proves
+/// chronology on the certified age interval without active throat rate control.
+pub fn moving_trunk_schedule(
+    stars: &[Star],
+    seed_origin_ly: Vec3,
+    foliation_normal: Vec3,
+    era_yr: f64,
+    beta_cap: f64,
+    min_hop_ly: f64,
+) -> Result<Vec<MovingTrunkWindow>, String> {
+    if stars.len() < 2
+        || !seed_origin_ly.norm().is_finite()
+        || !matches!(foliation_normal.norm(), n if n < 1.0)
+        || !era_yr.is_finite()
+        || era_yr <= 0.0
+        || !(0.0 < beta_cap && beta_cap < FORGE_SEED_BETA)
+        || !min_hop_ly.is_finite()
+        || min_hop_ly <= 0.0
+        || stars
+            .iter()
+            .any(|s| !s.pos_ly.norm().is_finite() || !(s.vel.norm_sq() < 1.0))
+    {
+        return Err("invalid deployment geometry, speed, horizon, or port spacing".into());
+    }
+    let degree = stars.len() - 1;
+    let relays: Vec<_> = stars
+        .iter()
+        .map(|s| docked_relay(s, seed_origin_ly, foliation_normal, era_yr, degree))
+        .collect();
+    let slack = operational_slack(&relays, era_yr, min_hop_ly)?;
+    let mut schedule = Vec::with_capacity(stars.len() * degree / 2);
+    for u in 0..stars.len() {
+        for v in (u + 1)..stars.len() {
+            let ends = [relays[u].ports[v - 1], relays[v].ports[u]];
+            let delta = ends[1].sub(ends[0]);
+            let chord = delta.norm();
+            let forge = best_seeded_forge(ends, era_yr);
+            let launch = forge.norm() / FORGE_SEED_BETA;
+            let min_beta = ends[0].dist(forge).max(ends[1].dist(forge)) / (era_yr - launch);
+            let mut e = MovingTrunkWindow {
+                u,
+                v,
+                endpoints_ly: ends,
+                docking_events: ends.map(|x| {
+                    let event = Event4::new(era_yr, x).boost(foliation_normal.scale(-1.0));
+                    Event4::new(event.t, event.x.add(seed_origin_ly))
+                }),
+                host_velocities: [stars[u].vel, stars[v].vel],
+                chord_ly: chord,
+                era_yr,
+                beta_cap,
+                min_beta,
+                speed_headroom: beta_cap - min_beta,
+                forge_pos_ly: forge,
+                launch_yr: launch,
+                launch_window_yr: None,
+                chord_zone: None,
+                chronology_slack_yr: slack[u].min(slack[v]),
+            };
+            if min_beta <= beta_cap {
+                // A seed launched at t'=0 can reach a point in both delivery
+                // balls on the launch slice iff their intersection meets its
+                // seed ball. The joint feasible set in (F,t') is convex.
+                let feasible =
+                    |t| nearest_seed_distance(ends, beta_cap * (era_yr - t)) <= FORGE_SEED_BETA * t;
+                e.launch_window_yr = Some((
+                    window_boundary(0.0, launch, feasible),
+                    window_boundary(era_yr - 0.5 * chord / beta_cap, launch, feasible),
+                ));
+                let chord_feasible = |f| e.launch_at_forge(ends[0].add(delta.scale(f))).is_some();
+                // Along the chord the farther-arm time grows away from the
+                // midpoint faster than seed time can fall (beta_cap < seed).
+                if chord_feasible(0.5) {
+                    e.chord_zone = Some((
+                        window_boundary(0.0, 0.5, chord_feasible),
+                        window_boundary(1.0, 0.5, chord_feasible),
+                    ));
+                }
+            }
+            schedule.push(e);
+        }
+    }
+    Ok(schedule)
+}
+
+/// Realize the seeded schedule as distinct port worldlines in catalogue
+/// coordinates. A mouth's proper zero is its actual docking event. Worldlines
+/// end one proper era later, the lifetime certified by the transfer bound.
+/// Optional residual offsets, in schedule order, introduce τ_v−τ_u on the
+/// forward orientation and its negative on the reverse.
+pub fn docked_trunk_network(
+    schedule: &[MovingTrunkWindow],
+    offsets_yr: Option<&[f64]>,
+) -> Result<WorldlineNetwork, String> {
+    if offsets_yr.is_some_and(|offsets| offsets.len() != schedule.len()) {
+        return Err("expected one reciprocal clock offset per trunk".into());
+    }
+    let mut net = WorldlineNetwork::new();
+    for (i, e) in schedule.iter().enumerate() {
+        let bias = offsets_yr.map_or(0.0, |offsets| offsets[i]);
+        if e.launch_window_yr.is_none() || !(bias.abs() < e.chronology_slack_yr) {
+            return Err(format!(
+                "trunk {}–{} exceeds its deployment or clock window",
+                e.u, e.v
+            ));
+        }
+        let mouths = [0, 1].map(|j| {
+            let (src, dst) = if j == 0 { (e.u, e.v) } else { (e.v, e.u) };
+            net.add_mouth(PiecewiseWorldline::inertial(
+                format!("relay {src} port to {dst}"),
+                e.docking_events[j],
+                e.host_velocities[j],
+                0.0,
+                e.era_yr,
+            ))
+        });
+        net.add_bidirectional_wormhole(mouths[0], mouths[1], bias, 0.0);
+    }
+    Ok(net)
+}
 
 #[derive(Clone, Debug)]
 pub struct SuperRelayNode {
@@ -58,8 +706,9 @@ pub struct SecularDriftAudit {
     pub triangle_min_mouth_clearance_yr: f64,
     /// Differential gravitational redshift rate (seconds/year) at a solar photosphere (`GM/Rc^2`).
     pub solar_surface_redshift_sec_per_yr: f64,
-    /// Days until a 3-star `K_10000` Comms Relay triangle inside stars of Δ(GM/Rc^2) = 1e-6
-    /// crosses a 5-light-second stellar router diameter and triggers Visser collapse.
+    /// Time for *two clock readings* at differential lapse 1e-6 to differ by
+    /// one solar diameter in light-seconds. The historical field name is
+    /// misleading: a single lapse per host cancels in a same-age cycle.
     pub stellar_comms_collapse_days: f64,
 }
 
@@ -386,7 +1035,8 @@ pub fn compute_secular_drift_audit() -> SecularDriftAudit {
 
     // 3. Stellar-interior Comms Relay (`K_10000`) router diameter `~ 2 R_sun = 4.64 light-seconds`:
     //    With differential potential `Δ(GM/Rc^2) = 1.0e-6` between two host stars, drift is
-    //    `31.5576 s/yr`; crossing `3 * 1.55 = 4.64 s` perimeter takes `4.64 / 31.5576 yr` = 53.7 days!
+    //    `31.5576 s/yr`; accumulating a pairwise clock discrepancy of `4.64 s` takes 53.7 days.
+    //    An actual cycle depends on the *within-host* difference between its two ports.
     let router_perimeter_sec = (2.0 * 695_700.0) / 299_792.458; // 4.6412 light-seconds
     let drift_sec_per_day = 1.0e-6 * 86_400.0;
     let stellar_comms_collapse_days = router_perimeter_sec / drift_sec_per_day;
@@ -421,6 +1071,236 @@ pub fn buy_time_machine_speedup(
 mod tests {
     use super::*;
     use crate::static_net::ChronologyReport;
+
+    #[test]
+    fn galaxy_seed_optimizer_and_ball_intersection() {
+        let ends = [Vec3::new(3.0, 4.0, 0.0), Vec3::new(3.0, -4.0, 0.0)];
+        // The perpendicular bisector contains the seed origin. With z the
+        // distance from the midpoint toward it, stationarity gives z=4²/(sT−3).
+        let z = 16.0 / (FORGE_SEED_BETA * 11.0 - 3.0);
+        assert!(best_seeded_forge(ends, 11.0).dist(Vec3::new(3.0 - z, 0.0, 0.0)) < 1e-12);
+        assert!(best_seeded_forge(ends, 7.0).norm() < 1e-12);
+        assert_eq!(nearest_seed_distance(ends, 4.0), 3.0);
+        assert_eq!(nearest_seed_distance(ends, 5.0), 0.0);
+        let asym = [Vec3::new(0.0, 0.0, 0.0), Vec3::new(7.0, 0.0, 0.0)];
+        assert!((nearest_seed_distance(asym, 4.0) - 3.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn galaxy_tilted_foliation_delivers_to_the_moving_ports() {
+        let star = Star::new("A", Vec3::new(6.0, 2.0, -1.0), Vec3::new(0.15, -0.31, 0.09));
+        let normal = Vec3::new(-0.12, 0.13, 0.24);
+        let origin = Vec3::new(0.1, 1.0, 3.0);
+        let era = 18.0;
+        let docked = docked_relay(&star, origin, normal, era, 2);
+        for (i, &port) in docked.ports.iter().enumerate() {
+            let event = Event4::new(era, port).boost(normal.scale(-1.0));
+            let physical = port_star(&star, i, 2, 0.09).position(event.t);
+            assert!(event.x.add(origin).dist(physical) < 1e-12);
+        }
+    }
+
+    #[test]
+    fn galaxy_deployment_measure_matches_spatial_grids() {
+        // Integrate the allowed time at each spatial grid midpoint. This uses
+        // only point-to-port distances, independent of all disk/lens formulas.
+        let stars = [
+            Star::new("A", Vec3::new(-0.3, 0.1, 0.2), Vec3::ZERO),
+            Star::new("B", Vec3::new(0.6, 0.3, -0.1), Vec3::ZERO),
+        ];
+        let mut e = moving_trunk_schedule(&stars, Vec3::ZERO, Vec3::ZERO, 2., 0.6, 0.01)
+            .unwrap()
+            .remove(0);
+        let width = 2. * e.beta_cap * e.era_yr;
+        let side = 112;
+        let dx = width / side as f64;
+        let center = e.endpoints_ly[0].add(e.endpoints_ly[1]).scale(0.5);
+        let mut prep = 0.;
+        let mut seeded = 0.;
+        for i in 0..side {
+            for j in 0..side {
+                for k in 0..side {
+                    let coord = |n| (n as f64 + 0.5) * dx - 0.5 * width;
+                    let pos = center.add(Vec3::new(coord(i), coord(j), coord(k)));
+                    let latest = e.era_yr - e.longer_arm(pos) / e.beta_cap;
+                    prep += latest.max(0.);
+                    seeded += (latest - pos.norm() / FORGE_SEED_BETA).max(0.);
+                }
+            }
+        }
+        assert!((prep * dx.powi(3) / e.prepositioned_spacetime_volume_ly3_yr() - 1.).abs() < 1e-4);
+        assert!((seeded * dx.powi(3) / e.seeded_spacetime_volume_ly3_yr() - 1.).abs() < 1e-4);
+        for d in [0., 0.7, 1.6, 2.4, 3.] {
+            e.chord_ly = d;
+            let dx = d / 20000.;
+            let grid = (0..20000)
+                .map(|i| {
+                    let x = (i as f64 + 0.5) * dx;
+                    dx * (e.era_yr - x.max(d - x) / e.beta_cap).max(0.)
+                })
+                .sum::<f64>();
+            assert!((grid - e.prepositioned_chord_area_ly_yr()).abs() < 1e-8);
+        }
+        assert_eq!(e.prepositioned_spacetime_volume_ly3_yr(), 0.);
+        e.endpoints_ly = [Vec3::ZERO; 2];
+        e.chord_ly = 0.;
+        e.launch_window_yr = Some((0., e.era_yr));
+        let sphere = std::f64::consts::PI * e.era_yr.powi(4) / 3.;
+        let b = e.beta_cap;
+        let s = FORGE_SEED_BETA;
+        assert!(
+            (e.prepositioned_spacetime_volume_ly3_yr() / (sphere * b.powi(3)) - 1.).abs() < 1e-13
+        );
+        assert!(
+            (e.seeded_spacetime_volume_ly3_yr() / (sphere * (s * b / (s + b)).powi(3)) - 1.).abs()
+                < 1e-13
+        );
+        // Coincident off-origin docks with a delayed first feasible launch.
+        // Here each time slice is an ordinary unequal-sphere intersection.
+        let dist = 1.5;
+        e.endpoints_ly = [Vec3::new(0., dist, 0.); 2];
+        let first = (dist - b * e.era_yr) / (s - b);
+        e.launch_window_yr = Some((first, e.era_yr));
+        let dt = (e.era_yr - first) / 20000.;
+        let reference = (0..20000)
+            .map(|i| {
+                let t = first + (i as f64 + 0.5) * dt;
+                let r = b * (e.era_yr - t);
+                let seed = s * t;
+                if seed >= dist + r {
+                    return 4. * std::f64::consts::PI * r.powi(3) / 3.;
+                }
+                std::f64::consts::PI
+                    * (r + seed - dist).powi(2)
+                    * (dist * dist + 2. * dist * (r + seed) - 3. * (r - seed).powi(2))
+                    / (12. * dist)
+            })
+            .sum::<f64>()
+            * dt;
+        assert!((e.seeded_spacetime_volume_ly3_yr() / reference - 1.).abs() < 1e-9);
+        e.launch_window_yr = None;
+        assert_eq!(e.seeded_spacetime_volume_ly3_yr(), 0.);
+    }
+
+    #[test]
+    fn galaxy_real_deployment_windows() {
+        use crate::galaxy::{catalog, Cohort, MIN_MOUTH_HOP_LY};
+        let stars = catalog(Cohort::Terragen).unwrap();
+        let vega = stars.iter().find(|s| s.name == "Vega").unwrap().pos_ly;
+        let schedule = moving_trunk_schedule(
+            &stars,
+            vega,
+            Vec3::ZERO,
+            OA_WORMHOLE_ERA_YEARS,
+            OA_MAX_LINELAYER_BETA,
+            MIN_MOUTH_HOP_LY,
+        )
+        .unwrap();
+        assert_eq!(schedule.len(), 7875);
+        let mut ranges = [(f64::INFINITY, 0_f64); 3];
+        for e in &schedule {
+            let metrics = [
+                e.prepositioned_chord_area_ly_yr(),
+                e.prepositioned_spacetime_volume_ly3_yr(),
+                e.seeded_spacetime_volume_ly3_yr(),
+            ];
+            assert!(metrics[2] > 0. && metrics[2] <= metrics[1]);
+            for (range, &x) in ranges.iter_mut().zip(&metrics) {
+                range.0 = range.0.min(x);
+                range.1 = range.1.max(x);
+            }
+            let reference = match (stars[e.u].hip, stars[e.v].hip) {
+                (Some(28500), Some(89596)) => Some(47_980_702_094.19),
+                (Some(89596), Some(40233)) => Some(67_552_771_175.93),
+                _ => None,
+            };
+            if let Some(seed_volume_64_point) = reference {
+                assert!((metrics[2] / seed_volume_64_point - 1.).abs() < 1e-10);
+                eprintln!(
+                    "volumes {} – {} {metrics:?}",
+                    stars[e.u].name, stars[e.v].name
+                );
+            }
+        }
+        eprintln!("volume ranges {ranges:?}");
+        let net = docked_trunk_network(&schedule, None).unwrap();
+        assert_eq!(net.mouths.len(), 15_750);
+        let forward_01 = 0;
+        let forward_12 = 2 * (stars.len() - 1);
+        let reverse_02 = 3;
+        let triangle = [forward_01, forward_12, reverse_02];
+        let bound: f64 = triangle
+            .iter()
+            .map(|&t| schedule[t / 2].chronology_slack_yr)
+            .sum();
+        for start in [0.0, 1000.0, 8300.0] {
+            assert!(net.round_trip(&triangle, start).unwrap() - start >= bound);
+        }
+        let mut residuals = vec![0.0; schedule.len()];
+        residuals[0] = schedule[0].proper_offset_window_yr().1;
+        assert!(docked_trunk_network(&schedule, Some(&residuals)).is_err());
+        for e in &schedule {
+            assert!(e.min_beta < e.beta_cap);
+            let (t0, t1) = e.launch_window_yr.unwrap();
+            assert!(t0 <= e.launch_yr + 1e-8 && e.launch_yr <= t1 + 1e-8);
+            let (speed, turns) = e.cruise_turns(e.forge_pos_ly, e.launch_yr).unwrap();
+            assert!((speed - e.min_beta).abs() < 1e-12);
+            for (j, &turn) in turns.iter().enumerate() {
+                let flown = e.forge_pos_ly.dist(turn) + turn.dist(e.endpoints_ly[j]);
+                assert!((flown - speed * (e.era_yr - e.launch_yr)).abs() < 1e-8);
+            }
+            if let Some((f0, f1)) = e.chord_zone {
+                for f in [f0, 0.5, f1] {
+                    let forge =
+                        e.endpoints_ly[0].add(e.endpoints_ly[1].sub(e.endpoints_ly[0]).scale(f));
+                    assert!(e.launch_at_forge(forge).is_some());
+                }
+            }
+            assert!(e.chronology_slack_yr > 0.0);
+        }
+        let extremes = |metric: fn(&MovingTrunkWindow) -> f64| {
+            schedule
+                .iter()
+                .map(metric)
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), x| {
+                    (lo.min(x), hi.max(x))
+                })
+        };
+        eprintln!(
+            "moving schedule: chord {:?}, preseeded beta {:?}, seeded beta {:?}, headroom {:?}",
+            extremes(|e| e.chord_ly),
+            extremes(|e| 0.5 * e.chord_ly / e.era_yr),
+            extremes(|e| e.min_beta),
+            extremes(|e| e.speed_headroom)
+        );
+        eprintln!("seeded launches earliest {:?}, latest {:?}; selected launch {:?}; passive hop slack {:?}",
+            extremes(|e| e.launch_window_yr.unwrap().0), extremes(|e| e.launch_window_yr.unwrap().1),
+            extremes(|e| e.launch_yr), extremes(|e| e.chronology_slack_yr));
+        eprintln!("prepositioned chord zone width at t=0 {:?}; seeded chord locations available for {}, Vega alone for {}",
+            extremes(|e| { let z=e.prepositioned_chord_zone(0.0).unwrap(); z.1-z.0 }),
+            schedule.iter().filter(|e| e.chord_zone.is_some()).count(),
+            schedule.iter().filter(|e| e.launch_at_forge(Vec3::ZERO).is_some()).count());
+        for (label, worst) in [
+            (
+                "largest minimum beta",
+                schedule
+                    .iter()
+                    .max_by(|a, b| a.min_beta.total_cmp(&b.min_beta))
+                    .unwrap(),
+            ),
+            (
+                "longest chord",
+                schedule
+                    .iter()
+                    .max_by(|a, b| a.chord_ly.total_cmp(&b.chord_ly))
+                    .unwrap(),
+            ),
+        ] {
+            eprintln!("{}: {} – {}: chord {:.8}, beta {:.10}, forge {:?}, launch {:.8}, window {:?}, chord zone {:?}",
+                label, stars[worst.u].name, stars[worst.v].name, worst.chord_ly,
+                worst.min_beta, worst.forge_pos_ly, worst.launch_yr, worst.launch_window_yr, worst.chord_zone);
+        }
+    }
 
     #[test]
     fn canon_sphere_packing_confirms_footnote_2_inversion() {

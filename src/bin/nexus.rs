@@ -3,6 +3,11 @@
 use std::io::{self, Write};
 
 use nexus::chronodynamics::CausalityAxiom;
+use nexus::galaxy::{
+    all_cycle_calibration, calibration_tolerance, catalog, router_census, secular_margins,
+    CalibrationRouter, Cohort, SyncConvention, CLUSTER_RADIUS_LY, HELIOCENTRIC_FOLIATION,
+    KM_S_PER_C, MIN_MOUTH_HOP_LY,
+};
 use nexus::game::{
     play_fortress, scenario_causal_fortress_intercept, scenario_offensive_roman_demolition,
     scenario_yard_cascade_vs_comm_shell, ChronologyOutcome, EpistemicView, FeedbackOrder,
@@ -11,8 +16,9 @@ use nexus::game::{
 use nexus::griefing::{compute_entry_window, EntryWindow, IncumbentPath};
 use nexus::nexus_canon::{
     analyze_one_sided_deployment_bottleneck, build_canon_126_super_relays,
-    buy_time_machine_speedup, compute_secular_drift_audit, relay_cluster_radii_ly,
-    synthesize_bilateral_k126_schedule, verify_k126_foliation_fast, OA_MAX_LINELAYER_BETA,
+    buy_time_machine_speedup, compute_secular_drift_audit, moving_trunk_schedule,
+    relay_cluster_radii_ly, synthesize_bilateral_k126_schedule, verify_k126_foliation_fast,
+    OA_MAX_LINELAYER_BETA, OA_WORMHOLE_ERA_YEARS,
 };
 use nexus::spacetime::{linelayer_shift_per_ly, Event4, Vec3, DAYS_PER_YEAR};
 use nexus::static_net::StaticNetwork;
@@ -23,6 +29,7 @@ fn main() {
 
     match cmd {
         "audit" => run_audit(),
+        "galaxy" => run_galaxy(),
         "scenarios" => run_scenarios(),
         "play" => run_interactive_game(),
         "can" => {
@@ -108,6 +115,111 @@ fn run_audit() {
         (btm_1 - 1.0) * 100.0,
         btm_3
     );
+
+    let stars = catalog(Cohort::Terragen).expect("Terragen HYG/Gaia 6D catalog");
+    let c_local = router_census(
+        &stars,
+        0.0,
+        SyncConvention::LocalStarRest { forge_at_src: true },
+        MIN_MOUTH_HOP_LY,
+    )
+    .unwrap();
+    let c_pair = router_census(
+        &stars,
+        0.0,
+        SyncConvention::LocalBarycentricPairMean,
+        MIN_MOUTH_HOP_LY,
+    )
+    .unwrap();
+    let f_local = c_local.first_ctc.as_ref().unwrap();
+    let f_pair = c_pair.first_ctc.as_ref().unwrap();
+    let tri_tol = calibration_tolerance(&stars, MIN_MOUTH_HOP_LY).unwrap();
+    let sec = secular_margins(&stars, HELIOCENTRIC_FOLIATION, MIN_MOUTH_HOP_LY, &[0.0, 8_332.0]).unwrap();
+    let vega = stars.iter().find(|s| s.name == "Vega").unwrap();
+    let msched = moving_trunk_schedule(
+        &stars,
+        vega.pos_ly,
+        Vec3::ZERO,
+        OA_WORMHOLE_ERA_YEARS,
+        OA_MAX_LINELAYER_BETA,
+        MIN_MOUTH_HOP_LY,
+    )
+    .unwrap();
+    let worst_beta = msched
+        .iter()
+        .max_by(|a, b| a.min_beta.total_cmp(&b.min_beta))
+        .unwrap();
+    let longest = msched
+        .iter()
+        .max_by(|a, b| a.chord_ly.total_cmp(&b.chord_ly))
+        .unwrap();
+    println!(
+        "4. Real Moving-Galaxy K_126 (126 HYG v4.1 + Gaia DR3 6D stars to {:.1} ly):\n   \
+         - Uncoordinated source-star rest frames close 1st 4-link CTC at m = {} relays ({:.2} ly; {} / 325,500 triangles violate)\n   \
+         - Uncoordinated pairwise mean frames close 1st 4-link CTC at m = {} relays ({:.2} ly; {} / 325,500 triangles violate)\n   \
+         - Shared-forge triangle frame tolerance (h = 1,382 AU/c): {:.5} km/s; passive Nexus margin 0..8,332 yr = {:+.6} -> {:+.6} yr\n   \
+         - Vega-seeded 7,875-trunk schedule: max chord {:.2} ly, peak cruise {:.6}c (< 0.74c, headroom {:.5}c),\n     \
+           longest-link slack: 2D {:.0} ly*yr, 4D prep {:.3e} ly^3*yr, 4D Vega-seeded {:.3e} ly^3*yr",
+        stars.last().unwrap().pos_ly.norm(),
+        f_local.relay_count,
+        f_local.radius_ly,
+        c_local.timelike_triangles,
+        f_pair.relay_count,
+        f_pair.radius_ly,
+        c_pair.timelike_triangles,
+        tri_tol.safe_beta * KM_S_PER_C,
+        sec[0].passive_triangle_margin_yr,
+        sec[1].passive_triangle_margin_yr,
+        longest.chord_ly,
+        worst_beta.min_beta,
+        worst_beta.speed_headroom,
+        longest.prepositioned_chord_area_ly_yr(),
+        longest.prepositioned_spacetime_volume_ly3_yr(),
+        longest.seeded_spacetime_volume_ly3_yr(),
+    );
+}
+
+fn run_galaxy() {
+    println!("=== MOVING-GALAXY NEXUS FOLIATION & ALL-CYCLE CALIBRATION ===");
+    let stars = catalog(Cohort::Terragen).expect("Terragen HYG/Gaia 6D catalog");
+    for (label, router) in [
+        (
+            "Constant 1,382 AU/c router",
+            CalibrationRouter::Constant {
+                hop_yr: MIN_MOUTH_HOP_LY,
+            },
+        ),
+        (
+            "Constant 0.09 yr router",
+            CalibrationRouter::Constant {
+                hop_yr: CLUSTER_RADIUS_LY,
+            },
+        ),
+        (
+            "Physical 125-port 0.09 ly golden shells",
+            CalibrationRouter::GoldenShell {
+                radius_ly: CLUSTER_RADIUS_LY,
+            },
+        ),
+    ] {
+        let cal = all_cycle_calibration(&stars, router).unwrap();
+        let ind = cal.independent_witness.as_ref().unwrap();
+        let forge = cal.forge_witness.as_ref().unwrap();
+        println!("  [{label}]");
+        println!(
+            "    Independent per-trunk threshold : [{:.8}, {:.8}] km/s ({}-link witness {:?})",
+            cal.independent_safe_beta * KM_S_PER_C,
+            ind.beta * KM_S_PER_C,
+            ind.cycle.len(),
+            ind.cycle
+        );
+        println!(
+            "    Shared per-forge all-length     : certified {:.8} km/s .. {}-link failure {:.8} km/s",
+            cal.forge_safe_beta * KM_S_PER_C,
+            forge.cycle.len(),
+            forge.beta * KM_S_PER_C
+        );
+    }
 }
 
 fn run_scenarios() {
@@ -183,7 +295,8 @@ fn print_help() {
     println!("nexus play       Command Solaris in the Causal Fortress encounter");
     println!("nexus can --any  Inspect a proposed link and the paths that bind its offset");
     println!("nexus scenarios  Run the picket, rival concession and yard encounters");
-    println!("nexus audit      Audit the canonical relay mesh");
+    println!("nexus galaxy     Certify all-length moving-galaxy frame calibration tolerances");
+    println!("nexus audit      Audit the canonical and HYG/Gaia moving-galaxy relay meshes");
 }
 
 const CAN_HELP: &str = "\
