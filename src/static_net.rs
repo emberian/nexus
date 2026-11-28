@@ -1,11 +1,13 @@
 //! Stationary mouth networks in a common inertial frame (CHRONOLOGY.md §I.2 & Part II):
-//! - Exact CTC (`W(C) < 0`) and chronology-horizon (`W(C) <= 0`) detection with immediate-inverse
-//!   suppression (`next != prev.inverse`).
+//! - Stationary CTC and chronology-horizon detection. `check_chronology_exact`
+//!   classifies the stored binary coordinates and offsets as exact dyadics.
 //! - Dual certification: outputs either an explicit closed itinerary witness or a certified
 //!   κ-Lipschitz McShane-Whitney global spacelike foliation potential `ψ` (`κ* < 1`).
 //! - Visser collapse & 1,368 AU energetic chain-collapse cascade simulator.
 
+use crate::exact::{self, ExactChronology, ExactStationaryNetwork, RationalEdge};
 use crate::spacetime::{Event4, Vec3, OA_CHAIN_COLLAPSE_EQUAL_MASS_LY};
+use num_rational::BigRational;
 
 #[derive(Clone, Debug)]
 pub struct MouthStatic {
@@ -108,6 +110,110 @@ impl StaticNetwork {
         Self::default()
     }
 
+    // Compact active vertices, retaining original throat indices for witnesses.
+    fn exact_snapshot(&self) -> Result<(ExactStationaryNetwork, Vec<usize>), &'static str> {
+        let mut net = ExactStationaryNetwork::default();
+        let mut index = vec![None; self.mouths.len()];
+        for (id, m) in self.mouths.iter().enumerate().filter(|(_, m)| m.alive) {
+            let [x, y, z] = m.pos.0;
+            let rational = |v| BigRational::from_float(v).ok_or("nonfinite mouth coordinate");
+            index[id] = Some(net.positions.len());
+            net.positions
+                .push([rational(x)?, rational(y)?, rational(z)?]);
+        }
+        let mut throat_ids = Vec::new();
+        for (id, th) in self.throats.iter().enumerate().filter(|(_, th)| th.alive) {
+            let (Some(src), Some(dst)) = (index.get(th.src), index.get(th.dst)) else {
+                return Err("throat endpoint outside mouth set");
+            };
+            if let (Some(from), Some(to)) = (*src, *dst) {
+                net.throats.push(RationalEdge {
+                    from,
+                    to,
+                    weight: BigRational::from_float(th.dt).ok_or("nonfinite throat jump")?,
+                });
+                throat_ids.push(id);
+            }
+        }
+        Ok((net, throat_ids))
+    }
+
+    /// Classifies the exact geometry represented by the active binary64 data.
+    /// Returned witnesses use indices into `self.throats`. Use
+    /// [`ExactStationaryNetwork`] directly for exact decimal or fraction inputs.
+    pub fn check_chronology_exact(&self) -> Result<ExactChronology, &'static str> {
+        let (net, throat_ids) = self.exact_snapshot()?;
+        let mut result = net.classify_exact()?;
+        if let ExactChronology::Violated { throat_cycle, .. } = &mut result {
+            for id in throat_cycle {
+                *id = throat_ids[*id];
+            }
+        }
+        Ok(result)
+    }
+
+    /// Replays the throat sequence of a floating-point witness on the exact
+    /// active geometry and checks its claimed classification.
+    pub fn verify_cycle_violation_exact(
+        &self,
+        witness: &CycleViolation,
+    ) -> Result<bool, &'static str> {
+        let (net, throat_ids) = self.exact_snapshot()?;
+        let cycle: Option<Vec<_>> = witness
+            .throat_cycle
+            .iter()
+            .map(|id| throat_ids.binary_search(id).ok())
+            .collect();
+        let Some(cycle) = cycle else {
+            return Ok(false);
+        };
+        if cycle.is_empty() {
+            return Ok(false);
+        }
+        let expected = if witness.is_strict_ctc {
+            exact::ExactViolation::Timelike
+        } else {
+            exact::ExactViolation::Null
+        };
+        Ok(exact::verify_cycle_violation_exact(&net, &cycle)? == Some(expected))
+    }
+
+    /// Checks every claimed bound on the exact binary64 inputs, including the
+    /// reported slack fraction. A rounded proposal can fail exact verification.
+    pub fn verify_certificate_exact(
+        &self,
+        cert: &FoliationCertificate,
+    ) -> Result<bool, &'static str> {
+        let (net, _) = self.exact_snapshot()?;
+        if cert.mouth_potential.len() != self.mouths.len() {
+            return Ok(false);
+        }
+        if self.mouths.iter().zip(&cert.mouth_potential)
+            .any(|(m, p)| m.alive != p.is_some()) {
+            return Ok(false);
+        }
+        let potential: Option<Vec<_>> = self
+            .mouths
+            .iter()
+            .zip(&cert.mouth_potential)
+            .filter(|(m, _)| m.alive)
+            .map(|(_, p)| p.and_then(BigRational::from_float))
+            .collect();
+        let (Some(potential), Some(kappa), Some(slack)) = (
+            potential,
+            BigRational::from_float(cert.kappa),
+            BigRational::from_float(cert.certified_min_slack_ratio),
+        ) else {
+            return Ok(false);
+        };
+        if slack < BigRational::from_integer(0.into())
+            || &slack + &kappa > BigRational::from_integer(1.into())
+        {
+            return Ok(false);
+        }
+        exact::verify_foliation_exact(&net, &potential, &kappa)
+    }
+
     pub fn add_mouth(
         &mut self,
         label: impl Into<String>,
@@ -177,7 +283,7 @@ impl StaticNetwork {
         ev.t - self.eval_foliation_psi(cert, ev.x)
     }
 
-    /// Exact chronology check on the stationary mouth network.
+    /// Floating-point chronology check on the stationary mouth network.
     /// - When `forbid_null_horizon` is `false`, detects strict CTCs (`W(C) < -tol`).
     /// - When `forbid_null_horizon` is `true`, detects both CTCs and closed null curves
     ///   (`W(C) <= tol` on reduced non-backtracking cycles) AND synthesizes a certified

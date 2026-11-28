@@ -1,7 +1,6 @@
 //! Relativistic geometry in (1+3)-dimensional Minkowski spacetime (c = 1, years & light-years).
 //!
-//! All light-cone intersection and interval computations use algebraically factored
-//! sum-of-squares forms to avoid catastrophic floating-point cancellation near null cones.
+//! Scalar geometry and outward-rounded enclosures for inertial and accelerated trajectories.
 
 /// Astronomical units per light-year (IAU exact definitions: c * Julian year / AU).
 pub const AU_PER_LY: f64 = 63_241.077_084_266_28;
@@ -140,9 +139,7 @@ impl Event4 {
     ///   x' = x + (γ^2 / (γ + 1) * (v · x) - γ t) v
     /// Uses γ^2 / (γ + 1) = (γ - 1) / v^2 so v = 0 has no 0/0 singularity.
     pub fn boost(self, vel: Vec3) -> Self {
-        let v2 = vel.norm_sq();
-        assert!(v2 < 1.0, "superluminal boost velocity ||v||^2 = {v2}");
-        let gamma = 1.0 / (1.0 - v2).sqrt();
+        let gamma = lorentz_factor(vel);
         let vx = vel.dot(self.x);
         let t_prime = gamma * (self.t - vx);
         let coeff = (gamma * gamma / (gamma + 1.0)) * vx - gamma * self.t;
@@ -164,9 +161,7 @@ pub struct InertialRay {
 
 impl InertialRay {
     pub fn new(p0: Event4, vel: Vec3) -> Self {
-        let v2 = vel.norm_sq();
-        assert!(v2 < 1.0, "worldline speed must be strictly subluminal: ||v||^2 = {v2}");
-        let gamma = 1.0 / (1.0 - v2).sqrt();
+        let gamma = lorentz_factor(vel);
         Self { p0, vel, gamma }
     }
 
@@ -267,9 +262,599 @@ pub fn brachistochrone_transit(distance_ly: f64, accel_g: f64) -> (f64, f64) {
     (2.0 * t_half, 2.0 * tau_half)
 }
 
+/// Closed binary64 interval. Use `new` or `point` to establish the invariant
+/// `lo <= hi`. Endpoints may be infinite. Indeterminate endpoint arithmetic
+/// and division by an interval containing zero conservatively return the whole line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Interval {
+    pub lo: f64,
+    pub hi: f64,
+}
+
+impl Interval {
+    pub const WHOLE: Self = Self {
+        lo: f64::NEG_INFINITY,
+        hi: f64::INFINITY,
+    };
+    pub fn new(lo: f64, hi: f64) -> Self {
+        assert!(lo <= hi, "invalid interval endpoints");
+        Self { lo, hi }
+    }
+    pub fn point(x: f64) -> Self {
+        Self::new(x, x)
+    }
+    fn rounded(lo: f64, hi: f64) -> Self {
+        if lo.is_nan() || hi.is_nan() {
+            Self::WHOLE
+        } else {
+            Self {
+                lo: lo.next_down(),
+                hi: hi.next_up(),
+            }
+        }
+    }
+    pub fn contains(self, x: f64) -> bool {
+        self.lo <= x && x <= self.hi
+    }
+    pub fn hull(self, rhs: Self) -> Self {
+        Self {
+            lo: self.lo.min(rhs.lo),
+            hi: self.hi.max(rhs.hi),
+        }
+    }
+    pub fn intersect(self, rhs: Self) -> Option<Self> {
+        let lo = self.lo.max(rhs.lo);
+        let hi = self.hi.min(rhs.hi);
+        (lo <= hi).then_some(Self { lo, hi })
+    }
+    fn extrema(corners: [f64; 4]) -> Self {
+        if corners.iter().any(|v| v.is_nan()) {
+            return Self::WHOLE;
+        }
+        Self::rounded(
+            corners.into_iter().fold(f64::INFINITY, f64::min),
+            corners.into_iter().fold(f64::NEG_INFINITY, f64::max),
+        )
+    }
+    fn abs(self) -> Self {
+        let near = if self.contains(0.0) {
+            0.0
+        } else {
+            self.lo.abs().min(self.hi.abs())
+        };
+        Self {
+            lo: near,
+            hi: self.lo.abs().max(self.hi.abs()),
+        }
+    }
+    pub fn square(self) -> Self {
+        let mag = self.abs();
+        let bounds = Self::rounded(mag.lo * mag.lo, mag.hi * mag.hi);
+        Self {
+            lo: bounds.lo.max(0.0),
+            ..bounds
+        }
+    }
+    /// Range on the nonnegative part of the input. Caller must supply an interval
+    /// meeting that domain.
+    pub fn sqrt(self) -> Self {
+        assert!(self.hi >= 0.0, "square root outside its real domain");
+        let bounds = Self::rounded(self.lo.max(0.0).sqrt(), self.hi.sqrt());
+        Self {
+            lo: bounds.lo.max(0.0),
+            ..bounds
+        }
+    }
+    pub fn sinh(self) -> Self {
+        let scalar = |x: f64| {
+            let s = sinh_cosh_abs(x.abs()).0;
+            if x < 0.0 {
+                -s
+            } else {
+                s
+            }
+        };
+        Self {
+            lo: scalar(self.lo).lo,
+            hi: scalar(self.hi).hi,
+        }
+    }
+    pub fn cosh(self) -> Self {
+        let mag = self.abs();
+        Self {
+            lo: sinh_cosh_abs(mag.lo).1.lo,
+            hi: sinh_cosh_abs(mag.hi).1.hi,
+        }
+    }
+}
+
+impl std::ops::Add for Interval {
+    type Output = Self;
+    fn add(self, rhs: Self) -> Self {
+        Self::rounded(self.lo + rhs.lo, self.hi + rhs.hi)
+    }
+}
+impl std::ops::Sub for Interval {
+    type Output = Self;
+    fn sub(self, rhs: Self) -> Self {
+        Self::rounded(self.lo - rhs.hi, self.hi - rhs.lo)
+    }
+}
+impl std::ops::Neg for Interval {
+    type Output = Self;
+    fn neg(self) -> Self {
+        Self {
+            lo: -self.hi,
+            hi: -self.lo,
+        }
+    }
+}
+impl std::ops::Mul for Interval {
+    type Output = Self;
+    fn mul(self, rhs: Self) -> Self {
+        Self::extrema([
+            self.lo * rhs.lo,
+            self.lo * rhs.hi,
+            self.hi * rhs.lo,
+            self.hi * rhs.hi,
+        ])
+    }
+}
+impl std::ops::Div for Interval {
+    type Output = Self;
+    fn div(self, rhs: Self) -> Self {
+        if rhs.contains(0.0) {
+            return Self::WHOLE;
+        }
+        Self::extrema([
+            self.lo / rhs.lo,
+            self.lo / rhs.hi,
+            self.hi / rhs.lo,
+            self.hi / rhs.hi,
+        ])
+    }
+}
+
+/// Enclose sum_{k>=0} z^(2k)/(2k+order)! for |z| <= 1/2 and order 0, 1, 2.
+/// Each successive nonnegative term is at most 1/8 of the previous one.
+/// After eight terms the remaining tail is smaller than twice its first term.
+fn hyperbolic_series(z: Interval, order: u32) -> Interval {
+    let zz = z.square();
+    let mut term = Interval::point(if order == 2 { 0.5 } else { 1.0 });
+    let mut sum = term;
+    for k in 1..=8 {
+        let n = 2 * k + order;
+        term = term * zz / Interval::point(f64::from(n * (n - 1)));
+        if k < 8 {
+            sum = sum + term;
+        }
+    }
+    let remainder = Interval::point(2.0) * term;
+    sum + Interval::new(0.0, remainder.hi)
+}
+
+/// Halving a binary64 larger than 1/2 is exact. Evaluate power series on the
+/// reduced argument and double using sinh(2z)=2sc, cosh(2z)=1+2s².
+fn sinh_cosh_abs(mut x: f64) -> (Interval, Interval) {
+    if x == 0.0 {
+        return (Interval::point(0.0), Interval::point(1.0));
+    }
+    if x >= 1024.0 {
+        // e > 5/2, hence even sinh(1024) > 2^1024.
+        let overflow = Interval::new(f64::MAX, f64::INFINITY);
+        return (overflow, overflow);
+    }
+    let mut halvings = 0;
+    while x > 0.5 {
+        x *= 0.5;
+        halvings += 1;
+    }
+    let r = Interval::point(x);
+    let mut s = r * hyperbolic_series(r, 1);
+    let mut c = hyperbolic_series(r, 0);
+    let two = Interval::point(2.0);
+    for _ in 0..halvings {
+        (s, c) = (two * s * c, Interval::point(1.0) + two * s.square());
+    }
+    (
+        Interval {
+            lo: s.lo.max(0.0),
+            ..s
+        },
+        Interval {
+            lo: c.lo.max(1.0),
+            ..c
+        },
+    )
+}
+
+/// Cartesian enclosure of a set of spacetime events.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct IntervalEvent {
+    pub t: Interval,
+    pub x: [Interval; 3],
+}
+
+fn dot_box(x: [Interval; 3], y: [Interval; 3]) -> Interval {
+    x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
+}
+
+fn norm_sq_box(x: [Interval; 3]) -> Interval {
+    x[0].square() + x[1].square() + x[2].square()
+}
+
+impl IntervalEvent {
+    pub fn from_event(event: Event4) -> Self {
+        Self {
+            t: Interval::point(event.t),
+            x: event.x.0.map(Interval::point),
+        }
+    }
+    fn scale(self, s: Interval) -> Self {
+        Self {
+            t: self.t * s,
+            x: self.x.map(|x| x * s),
+        }
+    }
+    pub fn hull(self, rhs: Self) -> Self {
+        Self {
+            t: self.t.hull(rhs.t),
+            x: std::array::from_fn(|i| self.x[i].hull(rhs.x[i])),
+        }
+    }
+    /// Positive values put the receiver strictly inside the future light cone of the source.
+    pub fn cone_margin_from(self, source: Self) -> Interval {
+        let delta = self - source;
+        delta.t - norm_sq_box(delta.x).sqrt()
+    }
+}
+
+impl std::ops::Add for IntervalEvent {
+    type Output = Self;
+    fn add(self, rhs: Self) -> Self {
+        Self {
+            t: self.t + rhs.t,
+            x: std::array::from_fn(|i| self.x[i] + rhs.x[i]),
+        }
+    }
+}
+impl std::ops::Sub for IntervalEvent {
+    type Output = Self;
+    fn sub(self, rhs: Self) -> Self {
+        Self {
+            t: self.t - rhs.t,
+            x: std::array::from_fn(|i| self.x[i] - rhs.x[i]),
+        }
+    }
+}
+
+/// Gap to the light-speed boundary for the exact dyadic input. Recover a
+/// near-cancelling sum of squares with rationals only when sign or precision
+/// would otherwise be lost.
+fn speed_gap(vel: Vec3) -> Interval {
+    use num_rational::BigRational;
+    use num_traits::{One, ToPrimitive, Zero};
+    let gap = Interval::point(1.0) - norm_sq_box(vel.0.map(Interval::point));
+    if gap.lo > 1e-8 || gap.hi < 0.0 {
+        return gap;
+    }
+    let exact = vel.0.into_iter().fold(BigRational::one(), |r, v| {
+        let x = BigRational::from_float(v).expect("finite velocity");
+        r - &x * &x
+    });
+    if exact.is_zero() {
+        return Interval::point(0.0);
+    }
+    let nearest = exact.to_f64().expect("finite rational");
+    Interval::rounded(nearest, nearest)
+}
+
+fn gamma_box(vel: Vec3) -> Interval {
+    Interval::point(1.0) / speed_gap(vel).sqrt()
+}
+
+/// Receiver's future null-cone intersection, in proper time relative to its
+/// origin on the complete inertial line. Both input event boxes may enclose
+/// rounding error from earlier legs. Clip to a finite segment in the caller.
+pub fn inertial_arrival_offset(
+    vel: Vec3,
+    origin: IntervalEvent,
+    source: IntervalEvent,
+) -> Interval {
+    let delta = source - origin;
+    let v = vel.0.map(Interval::point);
+    let gamma = gamma_box(vel);
+    let dt_rest = gamma * (delta.t - dot_box(v, delta.x));
+    let r = std::array::from_fn(|i| delta.x[i] - v[i] * delta.t);
+    let distance = (norm_sq_box(r) + (gamma * dot_box(v, r)).square()).sqrt();
+    dt_rest + distance
+}
+
+/// Motion starting with lab three-velocity `vel`. Rindler acceleration has
+/// constant proper magnitude (ly/yr²); its direction is specified in the
+/// initial comoving frame obtained by the rotation-free boost from the lab.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum WorldlineSegmentKind {
+    Inertial,
+    Rindler {
+        proper_accel: f64,
+        rest_direction: Vec3,
+    },
+}
+
+fn axis_scale(n: Vec3) -> f64 {
+    n.0.into_iter().map(f64::abs).fold(0.0, f64::max)
+}
+
+fn lorentz_factor(vel: Vec3) -> f64 {
+    let gap = 1.0 - vel.norm_sq();
+    if gap > 1e-8 {
+        return 1.0 / gap.sqrt();
+    }
+    assert!(vel.0.into_iter().all(f64::is_finite), "nonfinite velocity");
+    let exact_gap = speed_gap(vel);
+    assert!(exact_gap.lo > 0.0, "velocity must be strictly subluminal");
+    let g = Interval::point(1.0) / exact_gap.sqrt();
+    0.5 * g.lo + 0.5 * g.hi
+}
+
+fn tangent(vel: Vec3) -> Event4 {
+    let gamma = lorentz_factor(vel);
+    Event4::new(gamma, vel.scale(gamma))
+}
+
+/// Boost the rest-frame four-vector (0,n) into the lab.
+fn unit_normal(vel: Vec3, gamma: f64, direction: Vec3) -> Event4 {
+    let scaled = Vec3(direction.0.map(|c| c / axis_scale(direction)));
+    let n = scaled.scale(1.0 / scaled.norm());
+    let time = gamma * vel.dot(n);
+    Event4::new(time, n.add(vel.scale(time * (gamma / (gamma + 1.0)))))
+}
+
+impl WorldlineSegmentKind {
+    pub fn is_valid(self, vel: Vec3) -> bool {
+        if !vel.0.into_iter().all(f64::is_finite) || speed_gap(vel).lo <= 0.0 {
+            return false;
+        }
+        match self {
+            Self::Inertial => true,
+            Self::Rindler {
+                proper_accel,
+                rest_direction,
+            } => {
+                proper_accel.is_finite()
+                    && proper_accel > 0.0
+                    && rest_direction.0.into_iter().all(f64::is_finite)
+                    && axis_scale(rest_direction) > 0.0
+            }
+        }
+    }
+
+    /// Coordinate displacement at local proper time. Use the enclosure variant for certificates.
+    pub fn displacement(self, vel: Vec3, dtau: f64) -> Event4 {
+        let u = tangent(vel);
+        match self {
+            Self::Inertial => Event4::new(u.t * dtau, u.x.scale(dtau)),
+            Self::Rindler {
+                proper_accel: a,
+                rest_direction,
+            } => {
+                let n = unit_normal(vel, u.t, rest_direction);
+                let z = a * dtau;
+                let (du, dn) = if z == 0.0 {
+                    (dtau, 0.0)
+                } else {
+                    // The half-angle form avoids subtracting nearly equal coshes.
+                    let half = (0.5 * z).sinh();
+                    (dtau * (z.sinh() / z), dtau * (2.0 * half / z) * half)
+                };
+                Event4::new(u.t * du + n.t * dn, u.x.scale(du).add(n.x.scale(dn)))
+            }
+        }
+    }
+
+    pub fn velocity_at(self, vel: Vec3, dtau: f64) -> (f64, Vec3) {
+        let u = tangent(vel);
+        match self {
+            Self::Inertial => (u.t, vel),
+            Self::Rindler {
+                proper_accel,
+                rest_direction,
+            } => {
+                let n = unit_normal(vel, u.t, rest_direction);
+                let z = proper_accel * dtau;
+                let (s, c) = (z.sinh(), z.cosh());
+                let g = u.t * c + n.t * s;
+                (g, u.x.scale(c).add(n.x.scale(s)).scale(1.0 / g))
+            }
+        }
+    }
+
+    /// Re-express the rest-frame direction after boosting the lab by `boost`.
+    pub fn boosted(self, vel: Vec3, boost: Vec3) -> Self {
+        match self {
+            Self::Inertial => Self::Inertial,
+            Self::Rindler {
+                proper_accel,
+                rest_direction,
+            } => {
+                let u = tangent(vel);
+                let n_b = unit_normal(vel, u.t, rest_direction).boost(boost);
+                let u_b = u.boost(boost);
+                let rest_direction = n_b.x.sub(u_b.x.scale(n_b.t / (1.0 + u_b.t)));
+                Self::Rindler {
+                    proper_accel,
+                    rest_direction,
+                }
+            }
+        }
+    }
+
+    /// Worldline displacement with interval inputs. U is the lab four-velocity
+    /// and N the boosted rest direction. Integrating U cosh(aτ) + N sinh(aτ)
+    /// gives U sinh(aτ)/a + N (cosh(aτ)-1)/a.
+    pub fn displacement_enclosure(self, vel: Vec3, dtau: Interval) -> IntervalEvent {
+        let v = vel.0.map(Interval::point);
+        let g = gamma_box(vel);
+        let u = IntervalEvent {
+            t: g,
+            x: v.map(|b| b * g),
+        };
+        match self {
+            Self::Inertial => u.scale(dtau),
+            Self::Rindler {
+                proper_accel,
+                rest_direction,
+            } => {
+                let a = Interval::point(proper_accel);
+                let scale = Interval::point(axis_scale(rest_direction));
+                let scaled = rest_direction.0.map(|d| Interval::point(d) / scale);
+                let length = norm_sq_box(scaled).sqrt();
+                let axis = scaled.map(|d| d / length);
+                let time = g * dot_box(v, axis);
+                let factor = time * (g / (g + Interval::point(1.0)));
+                let n = IntervalEvent {
+                    t: time,
+                    x: std::array::from_fn(|i| axis[i] + v[i] * factor),
+                };
+                let z = a * dtau;
+                let (du, dn) = if z.abs().hi <= 0.5 {
+                    (
+                        dtau * hyperbolic_series(z, 1),
+                        dtau * z * hyperbolic_series(z, 2),
+                    )
+                } else {
+                    let two = Interval::point(2.0);
+                    (z.sinh() / a, two * (z / two).sinh().square() / a)
+                };
+                u.scale(du) + n.scale(dn)
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fifo_interval_arithmetic_covers_exact_dyadics_and_extremes() {
+        use num_rational::BigRational;
+        let r = |v| BigRational::from_float(v).unwrap();
+        let checks = [(0.1, -0.7), (1.0, 3.0), (-f64::MIN_POSITIVE, 0.25)];
+        for (a, b) in checks {
+            let (x, y) = (Interval::point(a), Interval::point(b));
+            for (enclosure, exact) in [
+                (x + y, r(a) + r(b)),
+                (x - y, r(a) - r(b)),
+                (x * y, r(a) * r(b)),
+                (x / y, r(a) / r(b)),
+            ] {
+                assert!(r(enclosure.lo) <= exact && exact <= r(enclosure.hi));
+            }
+        }
+        let x = Interval::new(-2.0, 3.0);
+        assert_eq!(x.square().lo, 0.0);
+        assert!(x.square().contains(9.0));
+        let sq = Interval::point(2.0).sqrt();
+        assert!(r(sq.lo) * r(sq.lo) <= r(2.0) && r(sq.hi) * r(sq.hi) >= r(2.0));
+        assert_eq!(Interval::point(1.0) / x, Interval::WHOLE);
+        let overflow = Interval::point(f64::MAX) * Interval::point(2.0);
+        assert_eq!(overflow, Interval::new(f64::MAX, f64::INFINITY));
+        assert_eq!(
+            Interval::point(0.0) * Interval::point(f64::INFINITY),
+            Interval::WHOLE
+        );
+    }
+
+    #[test]
+    fn fifo_hyperbolics_enclose_rational_series_after_argument_doubling() {
+        use num_rational::BigRational;
+        use num_traits::One;
+        let r = |v| BigRational::from_float(v).unwrap();
+        for x in [0.25, 1.0, 16.0] {
+            for order in 0..=1 {
+                let mut term = if order == 0 { BigRational::one() } else { r(x) };
+                let mut sum = term.clone();
+                for i in 1..=50 {
+                    let n = 2 * i + order;
+                    term *= r(x) * r(x) / r(f64::from(n * (n - 1)));
+                    sum += &term;
+                }
+                // At order >= 100 and x <= 16, the rest sums to less than this last term.
+                let bounds = if order == 0 {
+                    Interval::point(x).cosh()
+                } else {
+                    Interval::point(x).sinh()
+                };
+                assert!(r(bounds.lo) <= sum && sum + &term <= r(bounds.hi));
+                assert!(bounds.hi - bounds.lo < 1e-12 * bounds.hi);
+            }
+        }
+        let cross = Interval::new(-2.0, 1.0);
+        assert_eq!(cross.cosh().lo, 1.0);
+        assert!(cross.cosh().contains(2.0_f64.cosh()));
+        assert!(cross.sinh().contains(-2.0_f64.sinh()));
+        assert_eq!(Interval::point(1024.0).sinh().lo, f64::MAX);
+        assert_eq!(Interval::point(-1024.0).sinh().hi, -f64::MAX);
+    }
+
+    #[test]
+    fn fifo_rindler_null_arrival_and_boost() {
+        let along_x = WorldlineSegmentKind::Rindler {
+            proper_accel: 1.0,
+            rest_direction: Vec3::new(3.0, 0.0, 0.0),
+        };
+        let src = IntervalEvent::from_event(Event4::new(0.0, Vec3::new(1.0, 0.0, 0.0)));
+        let margin = |t: f64| {
+            along_x
+                .displacement_enclosure(Vec3::ZERO, Interval::point(t))
+                .cone_margin_from(src)
+        };
+        // x = cosh(tau)-1, t = sinh(tau). On the left-going ray t+x=1.
+        assert!(margin(0.69314718055).hi < 0.0);
+        assert!(margin(0.69314718057).lo > 0.0);
+        for g in [2.3, 10.0] {
+            let kind = WorldlineSegmentKind::Rindler {
+                proper_accel: g * ONE_G_LY_PER_YR2,
+                rest_direction: Vec3::new(-1.0, 3.0, 0.1),
+            };
+            let vel = Vec3::new(-0.1, 0.4, 0.3);
+            let boost = Vec3::new(0.6, -0.2, 0.0);
+            let u_b = tangent(vel).boost(boost);
+            let v_b = u_b.x.scale(1.0 / u_b.t);
+            let boosted_kind = kind.boosted(vel, boost);
+            let bounds = kind.displacement_enclosure(vel, Interval::new(-0.1, 0.4));
+            for t in [-0.1, 0.0, 0.2, 0.4] {
+                let event = kind.displacement(vel, t);
+                assert!(bounds.t.contains(event.t));
+                for i in 0..3 {
+                    assert!(bounds.x[i].contains(event.x.0[i]));
+                }
+                let a = event.boost(boost);
+                let b = boosted_kind.displacement(v_b, t);
+                assert!((a.t - b.t).abs() + a.x.dist(b.x) < 2e-13);
+            }
+        }
+    }
+
+    #[test]
+    fn fifo_extreme_timelike_and_inertial_light_cone_enclosures() {
+        let kind = WorldlineSegmentKind::Inertial;
+        // The dyadic norm is below one, although the ordinary scalar sum rounds to one.
+        let near_light = Vec3::new(0.04, 0.9991996797437437, 0.0);
+        assert_eq!(near_light.norm_sq(), 1.0);
+        assert!(kind.is_valid(near_light));
+        assert!(InertialRay::new(Event4::default(), near_light).gamma.is_finite());
+        assert!(kind.is_valid(Vec3::new(1.0_f64.next_down(), 0.0, 0.0)));
+        assert!(!kind.is_valid(Vec3::new(1.0, 0.0, 0.0)));
+        assert!(!kind.is_valid(Vec3::new(1.0, f64::MIN_POSITIVE, 0.0)));
+        assert!(!kind.is_valid(Vec3::new(f64::NAN, 0.0, 0.0)));
+        let origin = IntervalEvent::from_event(Event4::new(0.0, Vec3::ZERO));
+        let source = IntervalEvent::from_event(Event4::new(-4.0, Vec3::new(3.0, 4.0, 0.0)));
+        let arrival = inertial_arrival_offset(Vec3::ZERO, origin, source);
+        assert!(arrival.contains(1.0) && arrival.hi - arrival.lo < 1e-13);
+    }
 
     #[test]
     fn boost_preserves_minkowski_interval_and_arrival_time() {
