@@ -2,6 +2,26 @@
 
 Collected 2026-11-27. See the note in README.md on what is reliable here.
 
+### 8. Chronology protection as a network management problem: Visser collapse and Roman rings
+The setting allows wormholes and forbids time machines by a mechanism, not a decree: bring two mouths within their
+time offset and vacuum fluctuations pile up and destroy the hole. The interesting part is multi-hole loops.
+- Source: "Wormholes", https://www.orionsarm.com/eg-article/48545a0f6352a (Drashner and Getchell, with Sandberg and Inniss; 2006-03-13).
+  "Of far greater concern is the possibility of a 'Roman' configuration ... a set of wormholes by themselves are not
+  time machines, but form a network that does produce a time machine. If a Closed Timelike Curve starts to form, the
+  Visser Effect will propagate through the wormhole network ... This will result in the collapse of the smallest or
+  least stable wormhole pair in the affected network".
+- How far: the single-pair condition is stated exactly (mouth separation must exceed time displacement). For networks
+  they give the qualitative rule and the failure mode (weakest link dies). Which link is "least stable", and what a
+  ship in transit experiences, is left out.
+- Building it: a formal model: a graph of spacetime events with wormhole edges carrying (delta-x, delta-t), and the
+  property "no cycle is timelike or null". Deciding it is a negative-cycle problem in a Lorentzian weight; maintaining
+  it while mouths move at relativistic speed is an online version. First hard problem: the right weight semiring
+  (intervals are not additive around a loop of moving mouths). At the end: a verified chronology checker and a
+  traffic simulator that shows a Roman collapse propagating.
+- Opens: finds 9 and 10 are both instances; also it is a clean playground for anyone who has built a causally odd game engine.
+
+---
+
 ### 9. The Nexus Foliation: a global time-slicing that 7,875 trunk wormholes must agree with
 The 2020s rewrite of the Nexus article gives real topology (10 million stargates, 33,600 relays of 300 gates each, 126
 fully meshed super-relays, any-to-any in five hops) and then names the constraint that makes the mesh hard.
@@ -39,40 +59,6 @@ global future of the home mouths and get hours to years of warning of anything a
 
 ---
 
-### 4. Archailect Architecture: counting the wormholes a moon-sized mind needs to stay fast
-A back-of-envelope that treats a planet-sized brain as a network design problem: light-lag forces the mind into 150 km
-modules, each needing a wormhole to a central switch, and then the author reduces the wormhole count by packing.
-- Source: "Archailect Architecture", https://www.orionsarm.com/eg-article/48eb4e4ee73d4 (Todd Drashner).
-  "Arrange the cubical modules in groups of 26 built around a central wormhole bus. Imagine an array of modules looking
-  something like a Rubik's cube ... Taking our 1556 modules mentioned above and dividing by 26 gets us: 60 wormholes."
-- How far: cubes instead of spheres "because the numbers were easier", a single central switch, speeds in multiples of
-  "human thought speed". No traffic model, no account of what fraction of a thought needs global coherence.
-- Building it: the general problem: given a volume of compute elements with a latency budget and a price per
-  zero-latency link, place the links. It is a facility-location problem on a ball with a strange metric (shortcuts).
-  First hard problem: the workload, i.e. what communication pattern a mind has; borrow it from connectome statistics
-  or from a large neural net's activation traffic. At the end: optimal shortcut topologies for brains of each size,
-  and a law for how wormhole count scales with radius.
-- Opens: the same optimiser answers the non-fictional question of where to put a few very expensive low-latency links
-  in a datacentre or a brain-scale neuromorphic machine.
-
----
-
-### 5. W-brains: wormholes as the gates of a quantum computer
-An S6 mind whose circuitry is the wormhole network itself, justified by a real paper on "warp-drive" quantum algorithms.
-- Source: "W-Brain, Distributed Wormhole Brain", https://www.orionsarm.com/eg-article/48474892bdb15 (Adam Getchell, 2007-08-29;
-  reference: Nakahara, Vartiainen, Kondo, Tanimura, Hata, "Warp-Drive Quantum Computation").
-  "Unlike J-Brains and M-Brains, which use wormholes to get around the Bekenstein Entropy bound, W-Brains actively use
-  the wormhole links themselves to dramatically increase the efficiency of the (quantum) computation process itself."
-- How far: one page. The cited paper is about time-optimal unitary paths (shortcuts through the unitary group), and
-  the article reads "warp" literally; nobody on the project checked whether the analogy carries any physics.
-- Building it: take it seriously as a question in complexity theory: what does a computer gain from closed or nearly
-  closed causal shortcuts that stop just short of a CTC? (Aaronson and Watrous settled the full-CTC case: PSPACE.)
-  The Orion's Arm case is the unstudied one: links with large but sub-critical time advance (see find 9). First hard
-  problem: a computational model for "chronology-protected" networks. At the end: a theorem placing that model.
-- Opens: a real complexity class with a science-fiction name, and a constraint on what the Known Net could compute.
-
----
-
 ### 11. Comm-gauge wormholes and the 1 percent rule
 Small wormholes are easier to make and harder to keep: anything with more than about 1 percent of the hole's rest mass
 passing nearby destabilises it, so data links need active transapient stabilisation.
@@ -106,6 +92,31 @@ passing nearby destabilises it, so data links need active transapient stabilisat
 
 ---
 
+### 15. The 2005 rule against loops, and the 2020s mesh that breaks it
+The project's own physics paper says how to keep a wormhole network from becoming a time machine: no cycles at all.
+The current Nexus article has a complete graph on 126 nodes. Both are canon.
+- Source: Adam Getchell (UC Davis), "Wormhole Engineering in Orion's Arm: An Overview", second version 2006-01-14,
+  https://www.orionsarm.com/fm_store/Wormhole_Engineering_Overview.pdf. "To avoid Roman time machines in general, one
+  of two criteria are sufficient: The wormhole network consists only of directed, acyclic graphs; Wormhole linelayers
+  carry wormhole mouths from core systems to exterior systems only; no 'backtracking' networks allowed." And the worked
+  case: "if a second linelayer is sent back to the original system, it will generate a CTC when ~ 5 ly distant. Thus,
+  Chronodynamics significantly restrict wormhole placement."
+- Also in it: a deployment speed cap from linear instability under Lorentz contraction ("This constrains transport
+  velocities to < .74c"), and the collapse yield ("M ~ 0.30 a ... the release of about 70% of the wormhole mass as
+  radiated energy"), which the Metric Bomb article's "approximately 70% of its mass as energy" matches.
+- How far: Getchell gives sufficient conditions and one numeric example. The later authors need necessary-and-sufficient
+  ones (a mesh is allowed if every loop's summed time shift stays below its summed light-travel distance) and wave at
+  them with the word "foliation". The paper is twenty years old and cites literature "as recent as August 2005".
+- Building it: reconcile them. Formalise Getchell's inequality for arbitrary cycles, prove that a network is safe
+  exactly when a global time function exists that every link respects (this is the foliation), and compute how much
+  slower than 0.74c each of the 7,875 trunk mouths must have been carried. First hard problem: mouths in orbit around
+  moving stars drift, so the condition has to hold with margins over millennia. At the end: the theorem, the margin
+  table, and an updated version of the PDF's section on networks.
+- Opens: the 2005 paper deserves a second edition against the post-2005 literature (ER=EPR, Gao-Jafferis-Wall
+  traversability without exotic matter, Maldacena-Milekhin "humanly traversable" wormholes). Nobody on the project has done it.
+
+---
+
 ### 36. The High Road: what crossing a 327 AU wormhole mouth costs in time
 - Source: "High Road, The", https://www.orionsarm.com/eg-article/58b55a11cbb93 (Todd Drashner, 2017-02-28). "At a
   sustained acceleration/deceleration of 10G a complete wormhole transit takes about 32 days. Transit times between
@@ -118,17 +129,15 @@ passing nearby destabilises it, so data links need active transapient stabilisat
 
 ---
 
-### 81. The Tipler Oracle: a closed baby universe converted wholly to computer, read out through a closing wormhole
-- Source: https://www.orionsarm.com/eg-article/48507a11adbd7. "Tipler Oracles are produced by creating an artificial
-  basement universe of sufficient mass that it is both closed and only able to expand to diameter of a few tens of
-  light-years ... Once the baby universe has been created, it can be used for computation at an ever-increasing level,
-  since the microcosm is still expanding. However the results of this computation must pass through the bottleneck of
-  the wormhole connection, which will eventually close."
-- How far: the design is Tipler's Omega Point run in a bottle: seed assemblers and W-brain nodes into the plasma,
-  compute through expansion and recollapse, extract the answer before the link pinches off. The article says
-  "semi-mythical". Nobody computes the one number that matters: bits out through the throat against operations inside.
-- Building it: a closed Friedmann model with a throat of given area and lifetime. Operations available inside (Lloyd's
-  bound integrated over the interior's history) against Bekenstein-limited bits through the mouth. At the end: the
-  class of problems an Oracle is good for (enormous work, tiny answer: search, proof finding) and its exchange rate.
-- Opens: the cleanest physical model of "a proof you could never have found, but can check": the Oracle can only
-  usefully return certificates.
+### 61. The FTL FAQ: an ansible is a time machine, with the construction
+- Source: "FTL in OA", https://www.orionsarm.com/xcms.php?r=oa-faq&topic=FTL%20in%20OA. "you cannot have FTL,
+  relativity, and causality in the same universe." And the worked case with Alice, Bob and Carol: "Notice that you
+  have to use the ansible twice to make a causality violation. You might think that things would be okay if your system
+  only worked once in the entire history of the universe, but this won't work - in general there is no way in which to
+  decide which use of the system was the first."
+- How far: the standard tachyonic antitelephone argument, done carefully (the Quantum Ansible article links an essay on it by
+  former contributor Richard Baker), plus the entanglement and imaginary-mass rebuttals. The preferred-frame escape is
+  begun where my extract ends.
+- Building it: the trilemma as a machine-checked theorem in Minkowski space, with each escape (preferred frame,
+  chronology protection, consistent histories) as an explicit extra axiom and its price. It is small enough to finish.
+- Opens: once formal, find 8's wormhole rule becomes a corollary instead of a separate story.
