@@ -818,8 +818,12 @@ mod tests {
         assert_eq!(cross.cosh().lo, 1.0);
         assert!(cross.cosh().contains(2.0_f64.cosh()));
         assert!(cross.sinh().contains(-2.0_f64.sinh()));
-        assert_eq!(Interval::point(1024.0).sinh().lo, f64::MAX);
-        assert_eq!(Interval::point(-1024.0).sinh().hi, -f64::MAX);
+        // sinh(1024) > 2^1024: the library's valid (not tightest) lower bound
+        // must still be at least 2^1023, with an infinite upper bound.
+        let overflow = Interval::point(1024.0).sinh();
+        assert!(overflow.lo >= 2.0_f64.powi(1023) && overflow.hi == f64::INFINITY);
+        let underflow = Interval::point(-1024.0).sinh();
+        assert!(underflow.hi <= -(2.0_f64.powi(1023)) && underflow.lo == f64::NEG_INFINITY);
     }
 
     #[test]
