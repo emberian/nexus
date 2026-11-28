@@ -1,5 +1,5 @@
 module
-public import Mathlib.Analysis.InnerProductSpace.Basic
+public import Mathlib.Analysis.InnerProductSpace.PiL2
 public import Mathlib.Tactic.Linarith
 public import Mathlib.Tactic.Ring
 public import Mathlib.Tactic.Module
@@ -35,27 +35,44 @@ theorem half_iff_reverse_zero (a b c : Star E) :
   rw [midpoint_triangle]
   constructor <;> intro <;> linarith
 
-theorem half_counterexample :
-    let a : Star ℝ := ⟨0, 1/2⟩
-    let b : Star ℝ := ⟨1, 0⟩
-    let c : Star ℝ := ⟨2, 0⟩
-    triangle localRest a b c = 1/2 ∧ triangle midpoint a b c = -(1/4) := by
-  norm_num [triangle, localRest, midpoint, Real.inner_apply]
+private theorem horizontal (u x y z w : ℝ) :
+    ⟪(!₂[u,0] : EuclideanSpace ℝ (Fin 2)), !₂[x,y] - !₂[z,w]⟫ = u*(x-z) := by
+  simp [PiLp.inner_apply, Fin.sum_univ_two, mul_comm]
 
-/-- Three separated stations with velocity contrast parameter v. Each exterior
-transfer costs ℓ. The opposite orientation contributes zero local-rest shift. -/
+/-- A noncollinear triangle with subluminal velocities and opposite signs
+for the two forward synchronization sums. -/
+theorem half_counterexample :
+    let a : Star (EuclideanSpace ℝ (Fin 2)) := ⟨!₂[0,0], !₂[1/2,0]⟩
+    let b : Star (EuclideanSpace ℝ (Fin 2)) := ⟨!₂[1,0], !₂[0,0]⟩
+    let c : Star (EuclideanSpace ℝ (Fin 2)) := ⟨!₂[2,1], !₂[0,0]⟩
+    triangle localRest a b c = 1/2 ∧ triangle midpoint a b c = -(1/4) := by
+  norm_num only [triangle, midpoint_edge, localRest, horizontal, and_self]
+
+/-- Real entry times on all three legs exist exactly at negative total weight.
+The unused time can be divided equally among the three exterior flights. -/
+theorem triangle_itinerary (a b c ℓ : ℝ) :
+    (∃ t s : ℝ, a + ℓ < t ∧ t + b + ℓ < s ∧ s + c + ℓ < 0) ↔ a+b+c+3*ℓ < 0 := by
+  constructor
+  · rintro ⟨t, s, h₁, h₂, h₃⟩
+    linarith
+  · intro h
+    let wait := -(a+b+c+3*ℓ)/3
+    refine ⟨a+ℓ+wait, a+ℓ+b+ℓ+2*wait, ?_, ?_, ?_⟩ <;> dsimp [wait] <;> linarith
+
+/-- A noncollinear triangle for L > 0. The two moving stars have velocity difference
+(v,0). Each of their speeds has magnitude |v|/2. -/
 theorem three_star_loop (v L ℓ : ℝ) (hℓ : 0 ≤ ℓ) (h : 3 * ℓ < v * L) :
-    let a : Star ℝ := ⟨0, 0⟩
-    let b : Star ℝ := ⟨L, -2*v/3⟩
-    let c : Star ℝ := ⟨2*L, 2*v/3⟩
+    let a : Star (EuclideanSpace ℝ (Fin 2)) := ⟨!₂[0,0], !₂[0,0]⟩
+    let b : Star (EuclideanSpace ℝ (Fin 2)) := ⟨!₂[4*L/3,L], !₂[-v/2,0]⟩
+    let c : Star (EuclideanSpace ℝ (Fin 2)) := ⟨!₂[8*L/3,0], !₂[v/2,0]⟩
     triangle localRest a b c = -2*(v*L) ∧ triangle midpoint a b c = -(v*L) ∧
-    triangle localRest a b c + 3*ℓ < 0 ∧ triangle midpoint a b c + 3*ℓ < 0 := by
-  simp [triangle, localRest, midpoint]
-  constructor
-  · ring
-  constructor
-  · ring
-  · constructor <;> linarith
+    (∃ t s : ℝ, localRest a b + ℓ < t ∧ t + localRest b c + ℓ < s ∧ s + localRest c a + ℓ < 0) ∧
+    (∃ t s : ℝ, midpoint a b + ℓ < t ∧ t + midpoint b c + ℓ < s ∧ s + midpoint c a + ℓ < 0) := by
+  dsimp only
+  rw [triangle_itinerary, triangle_itinerary]
+  change _ ∧ _ ∧ triangle localRest _ _ _ + 3*ℓ < 0 ∧ triangle midpoint _ _ _ + 3*ℓ < 0
+  simp only [triangle, midpoint_edge, localRest, horizontal]
+  exact ⟨by ring, by ring, by linarith, by linarith⟩
 
 /-- A successor permutation links each exit to the next entry. Summing a
 constant frame's increments along it gives exactly zero. -/
